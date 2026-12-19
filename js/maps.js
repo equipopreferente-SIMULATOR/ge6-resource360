@@ -61,6 +61,37 @@
     orto: { n: 'Ortofoto · IDECanarias OrtoExpress (GRAFCAN) — nombre de capa por confirmar', wms: () => R.cfg('wmsOrto', { url: 'https://idecan1.grafcan.es/ServicioWMS/OrtoExpress', layers: 'ortoexpress' }), attr: '© GRAFCAN — IDECanarias' },
     mti: { n: 'Topográfico · IDECanarias MTI (GRAFCAN) — nombre de capa por confirmar', wms: () => R.cfg('wmsMTI', { url: 'https://idecan1.grafcan.es/ServicioWMS/MTI', layers: 'WMS_MTI' }), attr: '© GRAFCAN — IDECanarias' }
   };
+  /* Barra flotante de reubicación: arrastrar el icono y confirmar */
+  M.barraReubicar = (cont, nombre, pos, fin) => {
+    cont.querySelector('.reubar')?.remove();
+    const b = document.createElement('div'); b.className = 'reubar';
+    b.innerHTML = `<span><b>Reubicando:</b> ${U.esc ? U.esc(nombre) : nombre}<br><small>Arrastra el icono hasta su ubicación exacta (acerca el zoom para afinar).</small> <small class="rpos"></small></span><button class="pri" data-k="ok">Confirmar ubicación</button><button data-k="no">Cancelar</button>`;
+    cont.appendChild(b);
+    const t = setInterval(() => { const p = pos(); const e = b.querySelector('.rpos'); if (e && p) e.textContent = (p.lat).toFixed(6) + ', ' + (p.lng).toFixed(6); }, 300);
+    const end = ok => { clearInterval(t); b.remove(); document.removeEventListener('keydown', esc); fin(ok); };
+    const esc = e => { if (e.key === 'Escape') end(false); };
+    document.addEventListener('keydown', esc);
+    b.querySelector('[data-k=ok]').onclick = () => end(true); b.querySelector('[data-k=no]').onclick = () => end(false);
+    ['mousedown', 'touchstart', 'dblclick', 'wheel', 'click'].forEach(ev => b.addEventListener(ev, e => e.stopPropagation()));
+  };
+  /* botón «Reubicar» de los popups de bases */
+  document.addEventListener('click', e => {
+    const btn = e.target.closest?.('[data-reub]'); if (!btn) return;
+    e.preventDefault(); e.stopPropagation();
+    const cont = btn.closest('.leaflet-container, .maplibregl-map'); const inst = cont?._r360;
+    const id = btn.dataset.reub, b = R.get('bases', id);
+    if (!b) return;
+    if (R.session.role !== 'instructor') return R.emit('toast', { t: 'Reubicar bases está reservado al perfil instructor/a (Configuración → Sesión → Perfil).', k: 'err' });
+    if (!inst?.editar || !inst.editar('base:' + id, b.nombre, async p => {
+      const w = M.where(p.lat, p.lng);
+      if (!w && !(await R.ui.confirm('El punto queda fuera de los municipios de Canarias (¿en el mar?). ¿Guardarlo igualmente?'))) return false;
+      const ant = b.ubic ? `${(+b.ubic.lat).toFixed(5)}, ${(+b.ubic.lng).toFixed(5)}` : 'sin ubicación';
+      R.put('bases', Object.assign({}, R.get('bases', id), { ubic: { lat: p.lat, lng: p.lng, isla: w?.isla || b.ubic?.isla || b.isla, municipio: w?.municipio || b.ubic?.municipio || b.municipio, direccion: b.direccion || '', prov: 'Fijada manualmente en el mapa', precision: 'validada por el instructor/a', validada: true, validadaPor: R.session.user, validadaEn: new Date().toISOString() } }), { motivo: 'Reubicación manual confirmada' });
+      R.log('admin', `Base «${b.nombre}» reubicada por ${R.session.user}: ${ant} → ${p.lat.toFixed(5)}, ${p.lng.toFixed(5)} (ubicación validada).`);
+      R.emit('toast', { t: `Ubicación de «${b.nombre}» confirmada y marcada como validada.` });
+      return true;
+    })) R.emit('toast', { t: 'No se puede mover el icono en este mapa. Usa «Ubicar / trasladar» en Bases operativas.', k: 'err' });
+  }, true);
   const iconHtml = (f) => f.svg ? `<div class="mk mk-${f.kind} ico ${f.cls || ''}" style="--c:${f.color || '#1d5fd6'}" title="${esc(f.label)}">${f.svg}${f.pend ? '<b class="pend">?</b>' : ''}</div>` : `<div class="mk mk-${f.kind} ${f.cls || ''}" style="${f.color ? `--c:${f.color};` : ''}${f.heading != null ? `--h:${f.heading}deg;` : ''}" title="${esc(f.label)}">${f.glyph || ''}${f.heading != null ? '<i class="arrow"></i>' : ''}</div>`;
   M.create = (el, opt = {}) => {
     if (!window.L) { el.innerHTML = '<p class="empty err">No se ha podido cargar la librería de mapas (Leaflet). Comprueba la conexión.</p>'; return null; }
@@ -83,12 +114,13 @@
       },
       fit(isla) { map.fitBounds(M.islandBounds(isla)); },
       set(features = [], lines = [], polys = []) {
-        inst.cluster.clearLayers(); inst.free.clearLayers(); inst.lines.clearLayers();
+        inst.cluster.clearLayers(); inst.free.clearLayers(); inst.lines.clearLayers(); inst.mk = new Map();
         features.forEach(f => {
           if (!U.hasLoc(f)) return;
           const m = L.marker([f.lat, f.lng], { icon: L.divIcon({ className: 'mkw', html: iconHtml(f), iconSize: [26, 26], iconAnchor: [13, 13] }), draggable: !!f.drag, title: f.label, keyboard: true });
+          inst.mk.set((f.kind || '') + ':' + (f.id || f.label), m);
           if (f.info) m.bindPopup(() => typeof f.info === 'function' ? f.info() : f.info, { maxWidth: 340 });
-          if (f.drag) m.on('dragend', e => f.drag(e.target.getLatLng()));
+          if (f.drag) m.on('dragend', e => !m._reub && f.drag(e.target.getLatLng()));
           if (f.onClick) m.on('click', () => f.onClick(f));
           (f.noCluster ? inst.free : inst.cluster).addLayer(m);
         });
@@ -104,6 +136,15 @@
     if (!el.closest('.picker')) map.on('moveend', () => { const c = map.getCenter(); M.lastView = { lat: c.lat, lng: c.lng, zoom: map.getZoom() }; });
     inst.setBase(opt.base || (M.satBlocked && !R.tiles?.ok ? 'ign' : 'hib'), M.satBlocked && !R.tiles?.ok);
     setTimeout(() => { if (document.body.contains(el) && !inst.dead) map.invalidateSize(); }, 60);
+    inst.editar = (k, nombre, onOk) => {
+      const m = inst.mk?.get(k); if (!m) return false;
+      map.closePopup(); const p0 = m.getLatLng();
+      if (inst.cluster.hasLayer(m)) { inst.cluster.removeLayer(m); inst.free.addLayer(m); }
+      m._reub = true; const wasDrag = m.dragging?.enabled(); m.dragging?.enable(); m.getElement()?.classList.add('mk-mov');
+      M.barraReubicar(el, nombre, () => m.getLatLng(), async ok => { if (!wasDrag) m.dragging?.disable(); setTimeout(() => m._reub = false, 50); m.getElement()?.classList.remove('mk-mov'); if (!ok || !(await onOk(m.getLatLng()))) m.setLatLng(p0); });
+      return true;
+    };
+    el._r360 = inst;
     return inst;
   };
 
@@ -244,7 +285,7 @@
             const d = document.createElement('div'); d.className = 'mkw'; d.innerHTML = html;
             m = new gl.Marker({ element: d, draggable: !!f.drag }).setLngLat([f.lng, f.lat]); m._k = k; m._html = html;
             if (f.info) m.setPopup(new gl.Popup({ offset: 16, maxWidth: '320px' }).setHTML(typeof f.info === 'function' ? f.info() : f.info));
-            if (f.drag) m.on('dragend', () => { const p = m.getLngLat(); f.drag({ lat: p.lat, lng: p.lng }); });
+            if (f.drag) m.on('dragend', () => { if (m._reub) return; const p = m.getLngLat(); f.drag({ lat: p.lat, lng: p.lng }); });
             m.addTo(map); markers.push(m);
           });
           markers = markers.filter(m => { if (!used.has(m._k)) { m.remove(); return false; } return true; });
@@ -262,6 +303,13 @@
       destroy() { try { markers.forEach(m => m.remove()); map.remove(); } catch (e) { } }
     };
     map.once('load', applyAll);
+    inst.editar = (k, nombre, onOk) => {
+      const m = markers.find(x => x._k === k); if (!m) return false;
+      m.getPopup()?.remove(); const p0 = m.getLngLat(); m._reub = true; const wasDrag = m.isDraggable(); m.setDraggable(true); m.getElement().classList.add('mk-mov');
+      M.barraReubicar(map.getContainer(), nombre, () => m.getLngLat(), async ok => { m.setDraggable(wasDrag); setTimeout(() => m._reub = false, 50); m.getElement().classList.remove('mk-mov'); if (!ok || !(await onOk(m.getLngLat()))) m.setLngLat(p0); });
+      return true;
+    };
+    el._r360 = inst;
     return inst;
   };
   M.create3D = (el, opt = {}) => M.createGL(el, Object.assign({ d3: true }, opt));
