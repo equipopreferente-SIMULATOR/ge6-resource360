@@ -119,9 +119,16 @@
   /* ---------- MOVILIZACIÓN ----------
      Fases: Aviso → Gestión → Activación → Preparación → Salida → Desplazamiento → Llegada → Intervención → Fin → Regreso → Reposición → Disponible */
   E.FASES = ['Activado', 'Preparación', 'En desplazamiento', 'En intervención', 'Regresando', 'En reposición de material', 'Finalizada'];
+  /* Destinos posibles de la ruta: CRM (recepción de medios), PMA y lugar de la emergencia */
+  E.destinos = inc => [
+    U.hasLoc(inc.crm) && { k: 'crm', n: 'CRM · Centro de recepción de medios', p: inc.crm },
+    U.hasLoc(inc.pma) && { k: 'pma', n: 'PMA · Puesto de mando avanzado', p: inc.pma },
+    U.hasLoc(inc.ubic) && { k: 'inc', n: 'Lugar de la emergencia', p: inc.ubic }].filter(Boolean);
+  /* por defecto: los vehículos de mando van al PMA; el resto al CRM si existe; si no, al PMA; si no, a la emergencia */
+  E.destinoDef = (inc, v) => { const d = E.destinos(inc); const mando = v && E.caps(v).caps.some(c => c === 'mando' || c === 'pma'); return (mando && d.find(x => x.k === 'pma')) || d[0] || null; };
   E.movilizar = async (v, inc, opt = {}) => {
     const errs = E.check(v, inc); if (errs.length && !opt.forzar) throw new Error(errs.join(' '));
-    const dest = U.hasLoc(opt.destino) ? opt.destino : (U.hasLoc(inc.crm) ? inc.crm : inc.ubic);
+    const dd = E.destinoDef(inc, v); const dest = U.hasLoc(opt.destino) ? opt.destino : dd?.p; const destTipo = U.hasLoc(opt.destino) ? (opt.destinoTipo || 'otro') : dd?.k;
     if (!U.hasLoc(dest)) throw new Error('El incidente no tiene ubicación.');
     let plan = null, sinRuta = null, acceso = false;
     try { plan = await E.plan(v, dest, inc, opt.via); } catch (e) { sinRuta = e.message; acceso = !!e.acceso; }
@@ -131,7 +138,7 @@
     const tAct = t0 + E.tiempo('activacion', v) * MIN, tSal = tAct + E.tiempo('preparacion', v) * MIN;
     const viaje = plan ? plan.viaje : opt.manualMin * MIN;
     const m = R.put('movilizaciones', {
-      veh: v.id, inc: inc.id, fase: 'Activado', destino: dest, path: plan ? plan.path : null, legs: plan ? plan.legs.map(l => ({ tipo: l.tipo, prov: l.prov, dist: l.dist || 0, dur: l.durVeh, nota: l.nota || '' })) : null,
+      veh: v.id, inc: inc.id, fase: 'Activado', destino: dest, destinoTipo: destTipo, path: plan ? plan.path : null, legs: plan ? plan.legs.map(l => ({ tipo: l.tipo, prov: l.prov, dist: l.dist || 0, dur: l.durVeh, nota: l.nota || '' })) : null,
       dist: plan ? plan.dist : null, tAviso: inc.tAviso || t0, tGestion: t0, tActivacion: tAct, tSalida: tSal, tLlegadaPrev: tSal + viaje, viaje,
       manual: !plan, motivoManual: plan ? null : 'Tiempo introducido manualmente: ' + sinRuta, dotacion: v.dotacion || [], justificacion: opt.justificacion || '', usuario: R.session.user, notas: plan?.notas || []
     });
