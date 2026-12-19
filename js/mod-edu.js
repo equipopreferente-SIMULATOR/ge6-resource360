@@ -169,9 +169,22 @@
     for (let i = 0; i < lista.length; i++) {
       const b = lista[i]; out.textContent = `Localizando ${i + 1} de ${lista.length}: ${b.nombre}…`;
       try {
-        const g = await R.map.geocode([b.direccion, b.localidad, b.municipio, b.isla].filter(Boolean).join(', '));
-        const cand = g.res.filter(x => !/municipio\)/.test(x.nombre) && nn(x.municipio) === nn(b.municipio));
-        const x = cand.find(c => /CartoCiudad/.test(c.prov) && /portal|exacta/i.test(c.precision || '')) || cand.find(c => /exacta|portal|calle/i.test(c.precision || '')) || cand[0];
+        /* variantes de búsqueda, de más precisa a menos: dirección completa, dirección simplificada, solo la vía, nombre de la dependencia */
+        const dir = String(b.direccion).replace(/\(.*?\)/g, '');
+        const simple = dir.split(/,| esquina | – | — | \/ /i)[0].trim();
+        const num = (dir.match(/,\s*(\d+)/) || [])[1];
+        const vars = [[dir, b.localidad, b.municipio].filter(Boolean).join(', '), num ? `${simple} ${num}, ${b.municipio}` : null, `${simple}, ${b.localidad && b.localidad !== b.municipio ? b.localidad + ', ' : ''}${b.municipio}`, `${b.nombre}, ${b.municipio}`].filter(Boolean);
+        let x = null, nivel = '';
+        for (const q of [...new Set(vars)]) {
+          const g = await R.map.geocode(q);
+          const cand = g.res.filter(c => !/municipio\)/.test(c.nombre) && nn(c.municipio) === nn(b.municipio));
+          x = cand.find(c => /CartoCiudad/.test(c.prov) && /portal|exacta/i.test(c.precision || '')) || cand.find(c => /exacta|portal/i.test(c.precision || ''));
+          if (x) { nivel = 'portal'; break; }
+          const v = cand.find(c => /calle|vial|aproximada|toponimo|poblaci/i.test((c.precision || '') + ' ' + (c.direccion || ''))) || cand[0];
+          if (v && !x) { x = v; nivel = 'vía o lugar (aproximada)'; }
+          if (x) break;
+        }
+        if (x && nivel !== 'portal') x = Object.assign({}, x, { precision: nivel });
         if (x) { R.put('bases', Object.assign({}, R.get('bases', b.id), { ubic: { lat: x.lat, lng: x.lng, isla: x.isla, municipio: x.municipio, direccion: x.nombre, prov: x.prov, precision: (x.precision || 'aproximada') + ' · propuesta automática pendiente de confirmar', validada: false } }), { motivo: 'Localización automática (' + x.prov + ')' }); ok++; }
         else no++;
       } catch (e) { no++; }
