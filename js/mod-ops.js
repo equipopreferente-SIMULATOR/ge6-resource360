@@ -19,7 +19,8 @@
   };
   R.baseIcon = b => {
     const t = ((b.organismo || '') + ' ' + (b.nombre || '') + ' ' + (b.tipo || '') + ' ' + (b.tipoOrg || '')).toLowerCase();
-    const k = /policía nacional|policia nacional/.test(t) ? ['estrella', '#1a3c8c', 'Policía Nacional']
+    const CI = { BOM: ['llama', '#c62828', 'Bomberos'], GES: ['heli', '#ef6c00', 'GES (medios aéreos)'], UAE: ['estrella', '#ff8f00', 'UAE'], FOR: ['hoja', '#2e7d32', 'Forestal'], EIRIF: ['hoja', '#1b5e20', 'EIRIF'], BRIF: ['hoja', '#1b5e20', 'BRIF'], SUCA: ['heli', '#d32f2f', 'SUC aéreo'], SUC: ['cruz', '#d32f2f', 'SUC'], HOSP: ['cruz', '#b71c1c', 'Hospital'], MAR: ['ancla', '#e65100', 'Salvamento Marítimo'], MARA: ['avion', '#e65100', 'Salvamento Marítimo (aéreo)'], MARLOG: ['ancla', '#bf360c', 'Salvamento Marítimo (logística)'], CCS: ['antena', '#e65100', 'Centro de Coordinación de Salvamento'], UME: ['escudo', '#5d4037', 'UME'], GREIM: ['escudo', '#1e6b3a', 'GREIM'], UHEL: ['heli', '#1e6b3a', 'Helicópteros Guardia Civil'], SAR: ['heli', '#1565c0', 'SAR Ejército del Aire'], RCC: ['antena', '#1565c0', 'ARCC'], SSEI: ['avion', '#455a64', 'SSEI Aena'], CECOES: ['antena', '#6a1b9a', 'CECOES 1-1-2'], CECOPIN: ['antena', '#8e24aa', 'CECOPIN'] };
+    const k = CI[b.cat] ? CI[b.cat] : /policía nacional|policia nacional/.test(t) ? ['estrella', '#1a3c8c', 'Policía Nacional']
       : /guardia civil/.test(t) ? ['escudo', '#1e6b3a', 'Guardia Civil']
       : /policía canaria|policia canaria/.test(t) ? ['escudo', '#0a7d8c', 'Policía Canaria']
       : /policía local|policia local/.test(t) ? ['escudo', '#2a6fd6', 'Policía Local']
