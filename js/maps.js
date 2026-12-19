@@ -114,16 +114,22 @@
       },
       fit(isla) { map.fitBounds(M.islandBounds(isla)); },
       set(features = [], lines = [], polys = []) {
-        inst.cluster.clearLayers(); inst.free.clearLayers(); inst.lines.clearLayers(); inst.mk = new Map();
+        /* actualización incremental: no se recrean los iconos que no cambian (mantiene popups abiertos y la reubicación en curso) */
+        inst.lines.clearLayers(); const old = inst.mk || new Map(); inst.mk = new Map();
         features.forEach(f => {
           if (!U.hasLoc(f)) return;
-          const m = L.marker([f.lat, f.lng], { icon: L.divIcon({ className: 'mkw', html: iconHtml(f), iconSize: [26, 26], iconAnchor: [13, 13] }), draggable: !!f.drag, title: f.label, keyboard: true });
-          inst.mk.set((f.kind || '') + ':' + (f.id || f.label), m);
-          if (f.info) m.bindPopup(() => typeof f.info === 'function' ? f.info() : f.info, { maxWidth: 340 });
-          if (f.drag) m.on('dragend', e => !m._reub && f.drag(e.target.getLatLng()));
-          if (f.onClick) m.on('click', () => f.onClick(f));
+          const k = (f.kind || '') + ':' + (f.id || f.label), html = iconHtml(f) + (f.noCluster ? '|nc' : '') + (f.drag ? '|d' : '');
+          let m = old.get(k);
+          if (m && (m._reub || m._h === html)) { m._f = f; if (!m._reub) { const p = m.getLatLng(); if (p.lat !== f.lat || p.lng !== f.lng) m.setLatLng([f.lat, f.lng]); } inst.mk.set(k, m); old.delete(k); return; }
+          if (m) { inst.cluster.removeLayer(m); inst.free.removeLayer(m); old.delete(k); }
+          m = L.marker([f.lat, f.lng], { icon: L.divIcon({ className: 'mkw', html: iconHtml(f), iconSize: [26, 26], iconAnchor: [13, 13] }), draggable: !!f.drag, title: f.label, keyboard: true });
+          m._f = f; m._h = html; inst.mk.set(k, m);
+          if (f.info) m.bindPopup(() => { const g = m._f; return typeof g.info === 'function' ? g.info() : g.info; }, { maxWidth: 340 });
+          if (f.drag) m.on('dragend', e => !m._reub && m._f.drag && m._f.drag(e.target.getLatLng()));
+          if (f.onClick) m.on('click', () => m._f.onClick && m._f.onClick(m._f));
           (f.noCluster ? inst.free : inst.cluster).addLayer(m);
         });
+        old.forEach(m => { if (m._reub) { inst.mk.set('__reub', m); return; } inst.cluster.removeLayer(m); inst.free.removeLayer(m); });
         lines.forEach(l => { if (l.pts?.length > 1) L.polyline(l.pts.map(p => [p.lat, p.lng]), { color: l.color || '#d64618', weight: l.w || 4, opacity: 0.85, dashArray: l.dash }).addTo(inst.lines).bindTooltip(l.label || ''); });
         polys.forEach(p => { if (p.circle) L.circle([p.circle.lat, p.circle.lng], { radius: p.r, color: p.color || '#b00020', fillOpacity: 0.15, weight: 2 }).addTo(inst.lines).bindTooltip(p.label || ''); else if (p.geo) L.geoJSON(p.geo, { style: { color: p.color, weight: 1, fillOpacity: p.op ?? 0.25 } }).addTo(inst.lines).bindTooltip(p.label || ''); });
       },
@@ -141,7 +147,7 @@
       map.closePopup(); const p0 = m.getLatLng();
       if (inst.cluster.hasLayer(m)) { inst.cluster.removeLayer(m); inst.free.addLayer(m); }
       m._reub = true; const wasDrag = m.dragging?.enabled(); m.dragging?.enable(); m.getElement()?.classList.add('mk-mov');
-      M.barraReubicar(el, nombre, () => m.getLatLng(), async ok => { if (!wasDrag) m.dragging?.disable(); setTimeout(() => m._reub = false, 50); m.getElement()?.classList.remove('mk-mov'); if (!ok || !(await onOk(m.getLatLng()))) m.setLatLng(p0); });
+      M.barraReubicar(el, nombre, () => m.getLatLng(), async ok => { if (!wasDrag) m.dragging?.disable(); setTimeout(() => { m._reub = false; m._h = ''; }, 50); m.getElement()?.classList.remove('mk-mov'); if (!ok || !(await onOk(m.getLatLng()))) m.setLatLng(p0); });
       return true;
     };
     el._r360 = inst;
@@ -280,6 +286,7 @@
           features.filter(f => U.hasLoc(f)).forEach(f => {
             const k = (f.kind || '') + ':' + (f.id || f.label); used.add(k); const html = iconHtml(f);
             let m = keep.get(k);
+            if (m && m._reub) return;
             if (m && m._html === html && !f.drag) { m.setLngLat([f.lng, f.lat]); return; }
             if (m) { m.remove(); markers = markers.filter(x => x !== m); }
             const d = document.createElement('div'); d.className = 'mkw'; d.innerHTML = html;
