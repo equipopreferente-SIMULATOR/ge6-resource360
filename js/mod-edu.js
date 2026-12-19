@@ -112,11 +112,15 @@
       let cur; const T = {
         dat: box => {
           box.innerHTML = `<div class="cards"><div class="card"><h4>Datos de referencia documentados</h4><p>${R.REF_BASES.length} instalaciones y organismos con fuente, enlace y nivel de fiabilidad. Las ubicaciones no publicadas quedan pendientes de verificar.</p><button class="pri" id="dRef">Cargar / actualizar referencias</button></div>
+            <div class="card"><h4>Inventario policial de Canarias</h4><p>${window.R360_POLICIA ? window.R360_POLICIA.registros.length : 0} dependencias (Policía Nacional, Guardia Civil, Policías Locales y Policía Canaria) con dirección pública y fuente. Entran como <b>no habilitadas para movilización</b> y sin vehículos ni dotación reales.</p><button class="pri" id="dPol">Cargar inventario policial</button><p class="note">Fuente: inventario aportado por el docente (consulta 19/12/2026). Requiere confirmación del instructor.</p></div>
+            <div class="card"><h4>Localizar bases sin coordenadas</h4><p>Busca cada dirección en CartoCiudad (IGN) y OpenStreetMap y <b>propone</b> un punto dentro de su municipio. Queda marcado como «ubicación propuesta, pendiente de confirmar»: revísalo con «Ubicar / trasladar» en Bases operativas.</p><button class="pri" id="dGeo">Localizar automáticamente</button><p id="dGeoP" class="note"></p></div>
             <div class="card"><h4>Dotación de simulación</h4><p>Crea bases, vehículos, personal ficticio, equipos y almacén <b>marcados como simulados</b>, ubicados en el centro aproximado de municipios (IGN). No representan recursos reales.</p><label>Islas <select id="dIs" multiple size="4">${C.ISLAS.slice(0, 7).map(i => `<option selected>${i}</option>`).join('')}</select></label><button class="pri" id="dSim">Generar dotación de simulación</button></div>
             <div class="card"><h4>Reloj y ejercicio</h4><p>Hora simulada: <b id="dClk"></b></p><label>Fijar hora de inicio <input type="datetime-local" id="dT"></label><button id="dSet">Fijar</button><label>Factor meteorológico <input type="number" step="0.05" id="dMet" value="${E.factores().meteo}"></label><label>Factor tráfico <input type="number" step="0.05" id="dTra" value="${E.factores().trafico}"></label><button id="dFac">Aplicar factores</button></div>
             <div class="card"><h4>Borrar datos del espacio «${esc(R.session.ws)}»</h4><p>Elimina operaciones (emergencias, movilizaciones, eventos) conservando bases, flota y personal.</p><button id="dOps" class="ghost">Reiniciar operaciones</button></div></div>`;
           const clk = () => box.querySelector('#dClk') && (box.querySelector('#dClk').textContent = U.fmtT(R.clock.now())); clk(); const off = R.on('tick', clk);
           box.querySelector('#dRef').onclick = () => { R.mods.admin.cargarRef(); };
+          box.querySelector('#dPol').onclick = () => R.mods.admin.cargarPolicia();
+          box.querySelector('#dGeo').onclick = e => R.mods.admin.geolocalizar(e.target, box.querySelector('#dGeoP'));
           box.querySelector('#dSim').onclick = () => R.mods.admin.generarSim([...box.querySelector('#dIs').selectedOptions].map(o => o.value));
           box.querySelector('#dSet').onclick = () => { const v = box.querySelector('#dT').value; if (v) { R.clock.reset(new Date(v).getTime()); ui.toast('Hora simulada fijada'); } };
           box.querySelector('#dFac').onclick = () => { R.setCfg('factores', Object.assign(E.factores(), { meteo: +box.querySelector('#dMet').value, trafico: +box.querySelector('#dTra').value })); R.log('instructor', 'Factores de simulación modificados'); ui.toast('Factores aplicados'); };
@@ -140,6 +144,39 @@
   });
 
   /* ---------- CONFIGURACIÓN Y ADMINISTRACIÓN ---------- */
+  /* Inventario policial aportado por el docente: bases sin coordenadas, no movilizables hasta que el instructor las confirme */
+  const cargarPolicia = () => {
+    const P = window.R360_POLICIA; if (!P) return ui.toast('No se encuentra el inventario policial.', 'err');
+    const EST = { direccion_oficial: 'Dirección oficial publicada', directorio_oficial_revalidar: 'Directorio oficial (revalidar)', direccion_oficial_revalidar: 'Dirección oficial (revalidar)', referencia_no_oficial_revalidar: 'Referencia no oficial (revalidar)', referencia_cartografica_revalidar: 'Referencia cartográfica (revalidar)', direccion_en_conflicto: 'Dirección en conflicto entre fuentes', apertura_o_disponibilidad_por_confirmar: 'Apertura o disponibilidad por confirmar', ubicacion_pendiente: 'Ubicación pendiente', proyecto_no_habilitar: 'Proyecto: no habilitar' };
+    let n = 0, ya = 0;
+    P.registros.forEach(r => {
+      const id = 'pol-' + r.id; if (R.get('bases', id)) { ya++; return; }
+      const oficial = /^direccion_oficial$/.test(r.estado_verificacion);
+      R.put('bases', { id, nombre: r.nombre, organismo: r.cuerpo, tipoOrg: 'Seguridad', tipo: r.tipo === 'Jefatura' ? 'Jefatura de Policía Local' : (r.cuerpo === 'Guardia Civil' ? 'Puesto / unidad de Guardia Civil' : 'Dependencia policial'), isla: r.isla, municipio: r.municipio, localidad: r.localidad, direccion: r.direccion || 'Pendiente de verificar', fiab: oficial ? 'oficial' : 'pendiente', verificacion: EST[r.estado_verificacion] || r.estado_verificacion, fuente: 'Inventario policial GE6 (docente, ' + P.fecha + ')', url: (r.fuentes || [])[0] || '', fuentes: r.fuentes || [], googleMaps: r.google_maps_busqueda || '', obs: [r.nota, 'Coordenadas no verificadas. Sin vehículos ni dotación reales asignados.'].filter(Boolean).join(' '), origen: 'inventario-policial', activa: r.estado_verificacion !== 'proyecto_no_habilitar', habilitadaMovilizacion: false, requiereConfirmacion: true, ubic: null, competencias: 'Seguridad ciudadana y funciones del cuerpo según su normativa (no se detallan aquí).', capacidades: 'Pendiente de verificar', recursosPublicados: 'No publicados en la fuente consultada' }, { motivo: 'Carga del inventario policial' }); n++;
+    });
+    R.log('admin', `Inventario policial: ${n} dependencias nuevas (${ya} ya existían). Pendientes de localizar y confirmar.`);
+    ui.toast(`Inventario policial: ${n} dependencias cargadas${ya ? `, ${ya} ya estaban` : ''}. Pulsa «Localizar automáticamente» para proponer su ubicación.`);
+  };
+  const geolocalizar = async (btn, out) => {
+    const nn = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const lista = R.all('bases').filter(b => !U.hasLoc(b.ubic) && b.direccion && !/pendiente/i.test(b.direccion));
+    if (!lista.length) return ui.toast('No hay bases con dirección pendientes de localizar.');
+    if (!(await ui.confirm(`Se buscarán ${lista.length} direcciones en CartoCiudad (IGN) y OpenStreetMap, una a una (unos ${Math.ceil(lista.length * 1.4 / 60)} min). Los puntos quedarán como propuesta pendiente de confirmar. ¿Continuar?`))) return;
+    const lim = R.cfg('limites', {}); if ((lim.geocode ?? 300) < lista.length + 50) R.setCfg('limites', Object.assign({}, lim, { geocode: lista.length + 300 }));
+    btn.disabled = true; let ok = 0, no = 0;
+    for (let i = 0; i < lista.length; i++) {
+      const b = lista[i]; out.textContent = `Localizando ${i + 1} de ${lista.length}: ${b.nombre}…`;
+      try {
+        const g = await R.map.geocode([b.direccion, b.localidad, b.municipio, b.isla].filter(Boolean).join(', '));
+        const cand = g.res.filter(x => !/municipio\)/.test(x.nombre) && nn(x.municipio) === nn(b.municipio));
+        const x = cand.find(c => /CartoCiudad/.test(c.prov) && /portal|exacta/i.test(c.precision || '')) || cand.find(c => /exacta|portal|calle/i.test(c.precision || '')) || cand[0];
+        if (x) { R.put('bases', Object.assign({}, R.get('bases', b.id), { ubic: { lat: x.lat, lng: x.lng, isla: x.isla, municipio: x.municipio, direccion: x.nombre, prov: x.prov, precision: (x.precision || 'aproximada') + ' · propuesta automática pendiente de confirmar', validada: false } }), { motivo: 'Localización automática (' + x.prov + ')' }); ok++; }
+        else no++;
+      } catch (e) { no++; }
+    }
+    btn.disabled = false; out.textContent = `Terminado: ${ok} localizadas (propuesta), ${no} sin resultado fiable. Revisa y confirma cada una en Bases operativas.`;
+    R.log('admin', `Localización automática de bases: ${ok} propuestas, ${no} sin resultado.`); ui.toast(`${ok} bases localizadas (pendientes de confirmar), ${no} sin resultado.`);
+  };
   const cargarRef = () => {
     let n = 0, p = 0;
     R.REF_BASES.forEach(b => { const cur = R.get('bases', b.id); if (!cur) { R.put('bases', b, { motivo: 'Carga de referencia' }); n++; } else { const r = R.autoUpdate('bases', b.id, { fuente: b.fuente, url: b.url, fechaComp: b.fechaComp, obs: b.obs }, b.fuente, 'Actualización de referencia'); if (r.estado === 'pendiente') p++; } });
@@ -175,7 +212,7 @@
     R.log('admin', `Dotación de simulación generada para: ${islas.join(', ')}`); ui.toast('Dotación de simulación creada (marcada como simulada).');
   };
   R.register({
-    id: 'admin', n: 'Configuración y administración', grp: 'Sistema', cargarRef, generarSim, mount(el) {
+    id: 'admin', n: 'Configuración y administración', grp: 'Sistema', cargarRef, generarSim, cargarPolicia, geolocalizar, mount(el) {
       const tar = R.cfg('tarifas', E.T_TAR), tie = Object.assign({}, E.T_DEF, R.cfg('tiempos', {})), rh = R.cfg('rrhh', { maxHoras: 24, aviso: 12 });
       const cov = () => { const bs = R.all('bases'); const by = U.groupBy(bs, b => b.ubic?.isla || b.isla || 'Sin isla'); return ui.table(Object.entries(by).map(([k, a]) => ({ id: k, k, a })), [{ l: 'Isla', k: 'k' }, { l: 'Registros', v: r => r.a.length }, { l: 'Verificados oficialmente', v: r => r.a.filter(b => b.fiab === 'oficial').length }, { l: 'Estimados (medios)', v: r => r.a.filter(b => b.fiab === 'estimado').length }, { l: 'Validados por instructor', v: r => r.a.filter(b => b.fiab === 'instructor' || b.ubic?.validada).length }, { l: 'Pendientes', v: r => r.a.filter(b => b.fiab === 'pendiente').length }, { l: 'Simulados', v: r => r.a.filter(b => b.fiab === 'simulado').length }, { l: 'Con ubicación', v: r => r.a.filter(b => U.hasLoc(b.ubic)).length }], { empty: 'Sin datos. Carga las referencias desde el Panel del instructor.' }); };
       el.innerHTML = `<div class="cards">
