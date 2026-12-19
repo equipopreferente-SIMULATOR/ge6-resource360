@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GE6 RESOURCE 360°</title>
+<meta name="claude:search" content="Simulador docente de gestión de recursos en emergencias para las ocho islas Canarias, con centro de coordinación, mapa, movilización, flotas, personal, equipos, almacén, comunicaciones, evaluación y panel del instructor. Interfaz de sala de coordinación con portada fotográfica y menú lateral oscuro. También: simulador de protección civil, CECOP formativo, ciclo de coordinación de emergencias.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:ital,wght@0,600;0,700;1,500&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.Default.min.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="splash">
+  <div class="in">
+    <h1>GE6 RESOURCE <span>360°</span></h1>
+    <p class="sub">Simulador integral de gestión de recursos en emergencias de Canarias</p>
+    <p class="lema">«Gestiona hoy los recursos que salvarán vidas mañana»</p>
+    <div class="go"><input id="suser" placeholder="Tu nombre" aria-label="Nombre"><select id="srole" aria-label="Perfil"><option value="alumno">Alumno/a</option><option value="instructor">Instructor/a</option></select><button class="pri" id="enter" disabled>Comenzar</button><button id="fs0" type="button">Pantalla completa</button></div>
+    <p class="boot">Cargando…</p>
+    <p class="aut">Módulo GE6 — Gestión de recursos en emergencias · CFGS Coordinación de Emergencias y Protección Civil<br>Desarrollado por Luis Efrén Álvarez Ramos · © 2026 Luis Efrén Álvarez Ramos. Todos los derechos reservados.</p>
+  </div>
+</div>
+<div id="app" hidden>
+  <aside id="side"><div class="brand">GE6 RESOURCE <span>360°</span><small>Gestión de recursos · Canarias</small></div><nav aria-label="Módulos"></nav><div class="foot">Desarrollado por Luis Efrén Álvarez Ramos<br>© 2026 · Datos de ejercicio identificados como simulados</div></aside>
+  <main id="main">
+    <div id="top"><button id="menuBtn" class="sm" aria-label="Menú">Menú</button><h2>Centro de coordinación</h2><span class="clk" id="clk" title="Hora simulada">--</span><button class="sm" id="play">Reanudar</button><div class="spd" id="spd" role="group" aria-label="Velocidad de simulación"></div><button class="sm" id="snd">Sonido</button><button class="sm" id="tch" aria-pressed="false">Modo táctil</button><button class="sm" id="thm">Modo oscuro</button><button class="sm" id="orgB">Organismos</button><span class="who" id="who"></span></div>
+    <div id="banner" class="banner" hidden></div>
+    <div id="view"></div>
+  </main>
+</div>
+<button id="fsf" type="button" aria-label="Pantalla completa" title="Pantalla completa (tecla F)"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg><span>Pantalla completa</span></button><div id="scrim" hidden></div><div id="toasts" aria-live="polite"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/leaflet.markercluster.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://unpkg.com/@googlemaps/markerclusterer@2.5.3/dist/index.min.js"></script>
+<script src="js/core.js"></script>
+<script src="js/data-geo.js"></script>
+<script src="js/data-catalog.js"></script>
+<script src="js/data-ref.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/tiles.js"></script>
+<script src="js/maps.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/aviso-aleatorio.js"></script>
+<script src="js/mod-ops.js"></script>
+<script src="js/mod-res.js"></script>
+<script src="docs/presentaciones.js"></script>
+<script src="js/pres.js"></script>
+<script src="js/mod-edu.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
