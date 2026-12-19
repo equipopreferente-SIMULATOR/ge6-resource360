@@ -219,6 +219,7 @@
       if (window.R360_BOM && !R.cfg('bomCargado')) { cargarBomberos(); R.setCfg('bomCargado', Date.now()); }
       /* dotación de simulación (ficticia, marcada «simulado») una sola vez si no hay ningún vehículo, para que la búsqueda de recursos funcione */
       if (!R.all('vehiculos').length && !R.cfg('autoSim')) { generarSim(['Gran Canaria', 'Tenerife', 'Lanzarote', 'Fuerteventura', 'La Palma', 'La Gomera', 'El Hierro']); R.setCfg('autoSim', Date.now()); }
+      if (!R.cfg('autoSim2')) { ampliarSim(); R.setCfg('autoSim2', Date.now()); }
       /* aplicar ubicaciones propuestas ya calculadas a bases que aún no tienen ninguna */
       if (window.R360_UBIC) R.all('bases').forEach(b => { const u = window.R360_UBIC[b.id]; if (u && !b.soloUbicValidada && (!U.hasLoc(b.ubic) || b.ubic.provisional)) { const w = R.map.where(u[0], u[1]); R.put('bases', Object.assign({}, b, { ubic: { lat: u[0], lng: u[1], isla: w?.isla || b.isla, municipio: w?.municipio || b.municipio, direccion: b.direccion || '', prov: u[2], precision: u[3] + ' · propuesta automática pendiente de confirmar', validada: false } }), { motivo: 'Ubicación propuesta incluida en el simulador' }); } });
       /* el resto: punto PROVISIONAL en el núcleo aproximado de su municipio, repartidos en espiral para que no se solapen; nunca como ubicación definitiva */
@@ -300,10 +301,37 @@
         per(b, 'Bombero/a', ['Bombero/a']);
       });
     });
-    R.log('admin', `Dotación de simulación generada para: ${islas.join(', ')}`); ui.toast('Dotación de simulación creada (marcada como simulada).');
+    R.log('admin', `Dotación de simulación generada para: ${islas.join(', ')}`); ui.toast('Dotación de simulación creada (marcada como simulada).'); ampliarSim(islas);
+  };
+  /* Amplía la dotación de simulación: TODOS los tipos de recurso del catálogo en cada isla (ficticios, marcados «simulado»).
+     Solo añade los tipos que esa isla aún no tenga; nunca toca recursos reales ni validados. */
+  const ampliarSim = (islas = C.ISLAS.filter(i => i !== 'La Graciosa')) => {
+    let n = 0, k = R.all('personal').filter(p => /^Efectivo SIM-/.test(p.nombre)).length;
+    const CARGA = { BUP: 3000, BUL: 1500, BFP: 3500, BRP: 3500, BFL: 1000, BNP: 10000 };
+    islas.forEach(isla => {
+      const bs = R.all('bases').filter(b => b.fiab === 'simulado' && b.organismo === 'Servicio de ejercicio (ficticio)' && (b.isla === isla || b.ubic?.isla === isla));
+      if (!bs.length) return;
+      const tiene = new Set(R.all('vehiculos').filter(v => bs.some(b => b.id === v.base)).map(v => v.tipo));
+      const cod = isla.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/^(La|El) /, '').slice(0, 2).toUpperCase();
+      C.VEH_TIPOS.forEach((t, i) => {
+        if (tiene.has(t.id)) return;
+        if (t.id === 'AVI' && !['Gran Canaria', 'Tenerife'].includes(isla)) return;
+        const b = bs[i % bs.length];
+        const dot = Object.entries(t.req || {}).flatMap(([h, c]) => Array.from({ length: c }, () => h));
+        while (dot.length < (t.dot || 1)) dot.push(t.g === 'Seguridad' ? 'Policía' : t.g === 'Sanitario' ? 'TES (técnico en emergencias sanitarias)' : 'Bombero/a');
+        const ids = dot.map(h => R.put('personal', { nombre: 'Efectivo SIM-' + String(++k).padStart(3, '0'), categoria: h, habil: [h, ...(t.mov === 'ambulancia' || t.mov === 'autobomba' ? ['Conducción de emergencias'] : [])], base: b.id, disp: 'Disponible', turno: U.pick(['A', 'B', 'C']), fiab: 'simulado' }).id);
+        const agua = CARGA[t.id];
+        R.put('vehiculos', Object.assign({ indicativo: `${t.id}-${cod}S${n % 9 + 1}`, tipo: t.id, base: b.id, estado: 'Disponible', fiab: 'simulado', combustible: 100, km: 0, mov: t.mov, consumo100: 30, dotacion: ids,
+          obs: 'Recurso ficticio de ejercicio (tipo del catálogo). No representa la flota real de ningún organismo.' + (t.mov === 'embarcacion' ? ' Punto de amarre pendiente de definir por el instructor (Trasladar).' : '') },
+          agua ? { carga: { agua: { cap: agua, act: agua }, ...(t.caps.includes('era') ? { aire: { cap: 8, act: 8 } } : {}) }, aguaCap: agua } : {}, /sanitario/.test(t.caps.join()) ? { carga: { sanitario: { cap: 10, act: 10 } } } : {}), { motivo: 'Dotación de simulación ampliada' });
+        n++;
+      });
+    });
+    if (n) { R.log('admin', `Dotación de simulación ampliada: ${n} recursos ficticios nuevos (todos los tipos del catálogo por isla).`); ui.toast(`Dotación de simulación ampliada: ${n} recursos ficticios (todos los tipos por isla).`); }
+    return n;
   };
   R.register({
-    id: 'admin', n: 'Configuración y administración', grp: 'Sistema', cargarRef, generarSim, cargarPolicia, cargarBomberos, geolocalizar, autoCarga, mount(el) {
+    id: 'admin', n: 'Configuración y administración', grp: 'Sistema', cargarRef, generarSim, ampliarSim, cargarPolicia, cargarBomberos, geolocalizar, autoCarga, mount(el) {
       const tar = R.cfg('tarifas', E.T_TAR), tie = Object.assign({}, E.T_DEF, R.cfg('tiempos', {})), rh = R.cfg('rrhh', { maxHoras: 24, aviso: 12 });
       const cov = () => { const bs = R.all('bases'); const by = U.groupBy(bs, b => b.ubic?.isla || b.isla || 'Sin isla'); return ui.table(Object.entries(by).map(([k, a]) => ({ id: k, k, a })), [{ l: 'Isla', k: 'k' }, { l: 'Registros', v: r => r.a.length }, { l: 'Verificados oficialmente', v: r => r.a.filter(b => b.fiab === 'oficial').length }, { l: 'Estimados (medios)', v: r => r.a.filter(b => b.fiab === 'estimado').length }, { l: 'Validados por instructor', v: r => r.a.filter(b => b.fiab === 'instructor' || b.ubic?.validada).length }, { l: 'Pendientes', v: r => r.a.filter(b => b.fiab === 'pendiente').length }, { l: 'Simulados', v: r => r.a.filter(b => b.fiab === 'simulado').length }, { l: 'Con ubicación', v: r => r.a.filter(b => U.hasLoc(b.ubic)).length }], { empty: 'Sin datos. Carga las referencias desde el Panel del instructor.' }); };
       el.innerHTML = `<div class="cards">

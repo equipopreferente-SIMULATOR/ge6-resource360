@@ -233,3 +233,6 @@ body:has(.map-max) #fsf{display:none}
 .mk-mov .mk,.mk-mov.mk,.leaflet-marker-icon.mk-mov .mk{outline:3px solid #ffeb3b;outline-offset:2px;cursor:grab;animation:mkpul 1s infinite alternate}
 @keyframes mkpul{from{transform:scale(1)}to{transform:scale(1.25)}}
 .leaflet-popup-content .bar button,.maplibregl-popup-content .bar button{font-size:13px;padding:5px 12px}
+.bfiltros{flex-wrap:wrap;gap:10px}.bfiltros select{min-width:170px}
+details.bgrp{margin:8px 0;border:1px solid var(--bd,#d0d5da);border-radius:8px;padding:4px 8px;background:var(--panel,#fff)}
+details.bgrp summary{cursor:pointer;padding:6px 2px;font-size:15px}

@@ -230,33 +230,49 @@
   /* BUSCAR RECURSOS: compatibles, con distancia y ETA reales (o aviso si no hay motor) y ordenación múltiple */
   const buscar = async inc => {
     const nec = Object.assign({}, C.it(inc.tipo).nec, inc.nec || {});
+    const islaInc = inc.ubic?.isla || inc.isla || (U.hasLoc(inc.ubic) ? R.map.where(inc.ubic.lat, inc.ubic.lng)?.isla : null) || 'Gran Canaria';
+    const islaDe = v => { const b = R.get('bases', v.base); return b?.ubic?.isla || b?.isla || '—'; };
+    const GRUPOS = [...new Set(C.VEH_TIPOS.map(t => t.g))];
     const box = document.createElement('div');
-    box.innerHTML = `<div class="bar"><label>Ordenar por <select id="bOrd"><option value="eta">Tiempo de llegada</option><option value="dist">Proximidad (línea recta, solo referencia)</option><option value="cap">Capacidad útil</option><option value="org">Organismo</option><option value="disp">Disponibilidad</option></select></label><label class="chk"><input type="checkbox" id="bTodos"> Mostrar también no compatibles</label><button id="bEta">Calcular ETA reales</button></div><p class="note">El recurso más cercano no es necesariamente el más adecuado: valora capacidad, dotación, cobertura de la zona de origen y tiempos.</p><div id="bRes"></div>`;
-    const mkRows = () => R.all('vehiculos').map(v => { const o = E.origen(v); const c = E.caps(v); const util = c.caps.filter(x => nec[x]).length; return { v, d: o && U.hasLoc(inc.ubic) ? U.hav(o, inc.ubic) : null, util, errs: E.check(v, inc), eta: null, etaErr: null }; });
+    const mkRows = () => R.all('vehiculos').map(v => { const o = E.origen(v); const c = E.caps(v); const util = c.caps.filter(x => nec[x]).length; return { v, isla: islaDe(v), g: C.vt(v.tipo).g || 'Otros', d: o && U.hasLoc(inc.ubic) ? U.hav(o, inc.ubic) : null, util, errs: E.check(v, inc), eta: null, etaErr: null }; });
     let rows = mkRows();
+    const cuenta = i => rows.filter(r => r.isla === i).length;
+    const opIslas = () => C.ISLAS.map(i => `<option value="${esc(i)}">${esc(i)}${i === islaInc ? ' — isla de la emergencia' : ''} (${cuenta(i)})</option>`).join('') + `<option value="*">Todas las islas (${rows.length})</option>`;
+    box.innerHTML = `<div class="bar bfiltros">
+        <label>Isla <select id="bIsla">${opIslas()}</select></label>
+        <label>Tipo de recurso <select id="bGrp"><option value="*">Todos</option>${GRUPOS.map(g => `<option>${esc(g)}</option>`).join('')}</select></label>
+        <label>Ordenar por <select id="bOrd"><option value="cap">Adecuación a la emergencia</option><option value="eta">Tiempo de llegada</option><option value="dist">Proximidad (línea recta, solo referencia)</option><option value="org">Base</option><option value="disp">Disponibilidad</option></select></label>
+        <label class="chk"><input type="checkbox" id="bSolo"> Solo compatibles con «${esc(C.it(inc.tipo).n)}»</label>
+        <button id="bEta">Calcular ETA reales</button></div>
+      <p class="note" id="bNota"></p><div id="bRes"></div>`;
+    box.querySelector('#bIsla').value = islaInc;
     const draw = () => {
-      const ord = box.querySelector('#bOrd').value, todos = box.querySelector('#bTodos').checked;
-      let rs = rows.filter(r => todos || r.util > 0);
-      rs.sort((a, b) => ord === 'eta' ? (a.eta ?? 1e15) - (b.eta ?? 1e15) : ord === 'dist' ? (a.d ?? 1e15) - (b.d ?? 1e15) : ord === 'cap' ? b.util - a.util : ord === 'org' ? String(R.get('bases', a.v.base)?.organismo).localeCompare(R.get('bases', b.v.base)?.organismo) : (a.errs.length - b.errs.length));
-      if (!rs.length) {
-        const tot = rows.length, ins = R.session.role === 'instructor';
-        box.querySelector('#bRes').innerHTML = `<div class="note"><b>${tot ? 'Ningún vehículo compatible con esta tipología' : 'No hay vehículos dados de alta'}</b><br>${tot ? `Hay ${tot} vehículos en la base de datos, pero ninguno tiene capacidades útiles para «${esc(C.it(inc.tipo).n)}». Marca «Mostrar también no compatibles» para verlos todos.` : 'Los inventarios de bases (policía, Protección Civil, referencias) se cargan sin vehículos reales porque su flota no está publicada. Para practicar, crea la dotación de simulación (vehículos y personal ficticios, marcados como simulados).'}</div><div class="bar">${tot ? '<button id="bVerTodos">Mostrar todos los vehículos</button>' : ins ? '<button class="pri" id="bGenSim">Generar dotación de simulación (7 islas)</button>' : '<small>Pide al instructor que genere la dotación de simulación (Panel del instructor → Datos y ejercicio).</small>'}</div>`;
-        const vt = box.querySelector('#bVerTodos'); if (vt) vt.onclick = () => { box.querySelector('#bTodos').checked = true; draw(); };
-        const gs = box.querySelector('#bGenSim'); if (gs) gs.onclick = () => { R.mods.admin.generarSim(['Gran Canaria', 'Tenerife', 'Lanzarote', 'Fuerteventura', 'La Palma', 'La Gomera', 'El Hierro']); R.setCfg('autoSim', Date.now()); rows = mkRows(); draw(); };
+      const isla = box.querySelector('#bIsla').value, grp = box.querySelector('#bGrp').value, ord = box.querySelector('#bOrd').value, solo = box.querySelector('#bSolo').checked;
+      box.querySelector('#bNota').innerHTML = (isla !== islaInc ? `<b>Recursos de ${isla === '*' ? 'todas las islas' : esc(isla)}:</b> la emergencia está en <b>${esc(islaInc)}</b>. Los medios terrestres de otra isla necesitan traslado marítimo o aéreo y coordinación interinsular (se tiene en cuenta al calcular la llegada). ` : `Recursos de <b>${esc(islaInc)}</b>, la isla de la emergencia. Para pedir recursos a otra isla, cámbiala en el desplegable «Isla». `) + 'El recurso más cercano no es necesariamente el más adecuado: valora capacidad, dotación, cobertura de la zona de origen y tiempos.';
+      let rs = rows.filter(r => (isla === '*' || r.isla === isla) && (grp === '*' || r.g === grp) && (!solo || r.util > 0));
+      rs.sort((a, b) => ord === 'eta' ? (a.eta ?? 1e15) - (b.eta ?? 1e15) : ord === 'dist' ? (a.d ?? 1e15) - (b.d ?? 1e15) : ord === 'org' ? String(R.get('bases', a.v.base)?.nombre).localeCompare(R.get('bases', b.v.base)?.nombre) : ord === 'disp' ? (a.errs.length - b.errs.length) : (b.util - a.util) || (a.errs.length - b.errs.length) || ((a.d ?? 1e15) - (b.d ?? 1e15)));
+      if (!rows.length || !rs.length) {
+        const ins = R.session.role === 'instructor';
+        box.querySelector('#bRes').innerHTML = `<div class="note"><b>${rows.length ? 'No hay recursos con estos filtros' : 'No hay vehículos dados de alta'}</b><br>${rows.length ? 'Cambia la isla o el tipo de recurso, o desmarca «Solo compatibles».' : 'Los inventarios de bases se cargan sin vehículos reales porque su flota no está publicada. Para practicar se usa la dotación de simulación (vehículos y personal ficticios, marcados como simulados).'}</div>${!rows.length ? `<div class="bar">${ins ? '<button class="pri" id="bGenSim">Generar dotación de simulación (todas las islas)</button>' : '<small>Pide al instructor que genere la dotación de simulación (Panel del instructor → Datos y ejercicio).</small>'}</div>` : ''}`;
+        const gs = box.querySelector('#bGenSim'); if (gs) gs.onclick = () => { R.mods.admin.generarSim(['Gran Canaria', 'Tenerife', 'Lanzarote', 'Fuerteventura', 'La Palma', 'La Gomera', 'El Hierro']); R.setCfg('autoSim', Date.now()); R.setCfg('autoSim2', Date.now()); rows = mkRows(); box.querySelector('#bIsla').innerHTML = opIslas(); box.querySelector('#bIsla').value = islaInc; draw(); };
         return;
       }
-      box.querySelector('#bRes').innerHTML = ui.table(rs.map(r => Object.assign({ id: r.v.id }, r)), [
-        { l: 'Recurso', h: r => `<b>${esc(r.v.indicativo)}</b><br><small>${esc(C.vt(r.v.tipo).n)}</small>` }, { l: 'Organismo / base', h: r => `${esc(R.get('bases', r.v.base)?.organismo || '—')}<br><small>${esc(R.get('bases', r.v.base)?.nombre || '')}</small>` },
-        { l: 'Estado', h: r => ui.statusTag(r.v.estado) }, { l: 'Capacidades útiles', h: r => esc(E.caps(r.v).caps.filter(x => nec[x]).map(x => C.CAPS[x]).join(', ') || '—') },
-        { l: 'Distancia recta', v: r => U.km(r.d) }, { l: 'ETA (ruta real)', h: r => r.eta ? `${U.fmtDur(r.eta)}<br><small>${esc(r.prov)}</small>` : `<small>${esc(r.etaErr || 'sin calcular')}</small>` },
-        { l: 'Impedimentos', h: r => r.errs.length ? `<small class="err">${esc(r.errs.join(' '))}</small>` : '<small class="okc">Ninguno</small>' }
-      ], { acts: r => `<button class="sm pri" data-mov="${r.v.id}">Activar</button>` });
+      const cols = [
+        { l: 'Recurso', h: r => `<b>${esc(r.v.indicativo)}</b><br><small>${esc(C.vt(r.v.tipo).n)}</small>${r.v.fiab === 'simulado' ? '<br><small class="tag">simulado</small>' : ''}` },
+        { l: 'Base', h: r => `${esc(R.get('bases', r.v.base)?.nombre || '—')}<br><small>${esc(R.get('bases', r.v.base)?.ubic?.municipio || R.get('bases', r.v.base)?.municipio || '')}${isla === '*' ? ' · ' + esc(r.isla) : ''}</small>` },
+        { l: 'Estado', h: r => ui.statusTag(r.v.estado) },
+        { l: 'Adecuación', h: r => r.util ? `<small class="okc">${esc(E.caps(r.v).caps.filter(x => nec[x]).map(x => C.CAPS[x]).join(', '))}</small>` : '<small>No específico para esta emergencia</small>' },
+        { l: 'Distancia recta', v: r => U.km(r.d) }, { l: 'ETA (ruta real)', h: r => r.eta ? `${U.fmtDur(r.eta)}<br><small>${esc(r.prov || '')}</small>` : `<small>${esc(r.etaErr || 'sin calcular')}</small>` },
+        { l: 'Impedimentos', h: r => r.errs.length ? `<small class="err">${esc(r.errs.join(' '))}</small>` : '<small class="okc">Ninguno</small>' }];
+      const porG = U.groupBy(rs, r => r.g);
+      box.querySelector('#bRes').innerHTML = GRUPOS.filter(g => porG[g]).map(g => `<details class="bgrp" open><summary><b>${esc(g)}</b> · ${porG[g].length} recurso${porG[g].length > 1 ? 's' : ''}${porG[g].some(r => r.util) ? ` · <span class="okc">${porG[g].filter(r => r.util).length} adecuados</span>` : ''}</summary>${ui.table(porG[g].map(r => Object.assign({ id: r.v.id }, r)), cols, { acts: r => `<button class="sm pri" data-mov="${r.v.id}">Activar</button>` })}</details>`).join('');
       box.querySelectorAll('[data-mov]').forEach(b => b.onclick = () => activar(R.get('vehiculos', b.dataset.mov), inc));
     };
-    box.querySelector('#bOrd').onchange = draw; box.querySelector('#bTodos').onchange = draw;
+    ['#bIsla', '#bGrp', '#bOrd', '#bSolo'].forEach(q => box.querySelector(q).onchange = draw);
     box.querySelector('#bEta').onclick = async () => {
       if (!R.map.routeProviders().length) { ui.toast('No hay motor de rutas configurado. Configura Google Routes u openrouteservice en Configuración.', 'err'); return; }
-      const cand = rows.filter(r => r.util > 0 && !r.errs.length).slice(0, 12);
+      const isla = box.querySelector('#bIsla').value, grp = box.querySelector('#bGrp').value;
+      const cand = rows.filter(r => (isla === '*' || r.isla === isla) && (grp === '*' || r.g === grp) && !r.errs.length).sort((a, b) => (b.util - a.util) || ((a.d ?? 1e15) - (b.d ?? 1e15))).slice(0, 12);
       for (const r of cand) { try { const p = await E.plan(r.v, inc.ubic, inc); r.eta = E.tiempo('activacion', r.v) * 6e4 + E.tiempo('preparacion', r.v) * 6e4 + p.viaje; r.prov = p.legs.map(l => l.prov).filter(Boolean)[0]; } catch (e) { r.etaErr = e.message; } draw(); }
     };
     draw(); ui.modal({ title: 'Buscar recursos · ' + inc.num, body: box, wide: true });
