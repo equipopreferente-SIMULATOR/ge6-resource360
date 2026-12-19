@@ -61,7 +61,7 @@
     orto: { n: 'Ortofoto · IDECanarias OrtoExpress (GRAFCAN) — nombre de capa por confirmar', wms: () => R.cfg('wmsOrto', { url: 'https://idecan1.grafcan.es/ServicioWMS/OrtoExpress', layers: 'ortoexpress' }), attr: '© GRAFCAN — IDECanarias' },
     mti: { n: 'Topográfico · IDECanarias MTI (GRAFCAN) — nombre de capa por confirmar', wms: () => R.cfg('wmsMTI', { url: 'https://idecan1.grafcan.es/ServicioWMS/MTI', layers: 'WMS_MTI' }), attr: '© GRAFCAN — IDECanarias' }
   };
-  const iconHtml = (f) => `<div class="mk mk-${f.kind} ${f.cls || ''}" style="${f.color ? `--c:${f.color};` : ''}${f.heading != null ? `--h:${f.heading}deg;` : ''}" title="${esc(f.label)}">${f.glyph || ''}${f.heading != null ? '<i class="arrow"></i>' : ''}</div>`;
+  const iconHtml = (f) => f.svg ? `<div class="mk mk-${f.kind} ico ${f.cls || ''}" style="--c:${f.color || '#1d5fd6'}" title="${esc(f.label)}">${f.svg}${f.pend ? '<b class="pend">?</b>' : ''}</div>` : `<div class="mk mk-${f.kind} ${f.cls || ''}" style="${f.color ? `--c:${f.color};` : ''}${f.heading != null ? `--h:${f.heading}deg;` : ''}" title="${esc(f.label)}">${f.glyph || ''}${f.heading != null ? '<i class="arrow"></i>' : ''}</div>`;
   M.create = (el, opt = {}) => {
     if (!window.L) { el.innerHTML = '<p class="empty err">No se ha podido cargar la librería de mapas (Leaflet). Comprueba la conexión.</p>'; return null; }
     const map = L.map(el, { fadeAnimation: false, zoomControl: true, maxZoom: 21, minZoom: 6, preferCanvas: false, attributionControl: true }).fitBounds(M.islandBounds(opt.isla || 'Todas'));

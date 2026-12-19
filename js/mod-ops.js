@@ -4,11 +4,41 @@
   const U = R.u, esc = U.esc, C = R.cat, ui = R.ui, E = R.eng;
 
   /* rasgos de mapa comunes */
+  /* Iconos de base según organismo/tipo (SVG propios, sin logotipos oficiales) */
+  const SV = {
+    escudo: '<path d="M12 2l8 3v6c0 5.2-3.4 9.3-8 11-4.6-1.7-8-5.8-8-11V5z"/>',
+    estrella: '<path d="M12 3l2.6 5.6 6 .6-4.5 4.1 1.3 6-5.4-3.1-5.4 3.1 1.3-6L3.4 9.2l6-.6z"/>',
+    llama: '<path d="M12 2c.8 3.6 5.5 5.3 5.5 11a5.5 5.5 0 0 1-11 0c0-3.2 2-4.6 2.4-7.4 1.3 1.1 2.1 2.5 2.4 4.1 1.4-2 1.3-4.9.7-7.7z"/>',
+    cruz: '<path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"/>',
+    ancla: '<path d="M11 2h2v3.2a3 3 0 1 1-2 0zm1 1.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM11 9h2v11a6 6 0 0 0 5.6-4.3l-1.8.6 2.6-4.3 1.6 4.8-1.8-.6A8 8 0 0 1 12 22a8 8 0 0 1-7.2-5.8l-1.8.6 1.6-4.8 2.6 4.3-1.8-.6A6 6 0 0 0 11 20z"/>',
+    avion: '<path d="M21 15.5v-2L13.5 9V4a1.5 1.5 0 0 0-3 0v5L3 13.5v2l7.5-2.2v4.9L8.5 19.6V21l3.5-1 3.5 1v-1.4l-2-1.4v-4.9z"/>',
+    heli: '<path d="M3 4h18v1.6h-8.2v2.2c3.6.4 6.2 2.6 6.2 5.4 0 2.4-1.9 4.3-4.3 4.3H8.4L7 19h10v1.6H5.4l1.5-3.2A4.6 4.6 0 0 1 5 13.6V12H2V9.4l4.4 1.3c.9-1.5 2.6-2.6 4.6-2.9V5.6H3z"/>',
+    antena: '<path d="M11 10.3a2 2 0 1 1 2 0V22h-2zM6.3 5.3l1.4 1.4a6 6 0 0 0 0 8.6l-1.4 1.4a8 8 0 0 1 0-11.4zm11.4 0a8 8 0 0 1 0 11.4l-1.4-1.4a6 6 0 0 0 0-8.6zM3.5 2.5l1.4 1.4a10 10 0 0 0 0 14.2l-1.4 1.4a12 12 0 0 1 0-17zm17 0a12 12 0 0 1 0 17l-1.4-1.4a10 10 0 0 0 0-14.2z"/>',
+    edificio: '<path d="M4 21V5l8-3 8 3v16h-6v-5h-4v5zm4-13v2h2V8zm6 0v2h2V8zm-6 4v2h2v-2zm6 0v2h2v-2z"/>',
+    hoja: '<path d="M20 3C9 3 4 8 4 15c0 2 .6 3.8 1.5 5.3L4 22h2l1-1.4c1.4.9 3 1.4 5 1.4 7 0 8-9 8-19zM8 18c2-4 5-7 9-9-3 3-5.5 6-7 10z"/>'
+  };
+  R.baseIcon = b => {
+    const t = ((b.organismo || '') + ' ' + (b.nombre || '') + ' ' + (b.tipo || '') + ' ' + (b.tipoOrg || '')).toLowerCase();
+    const k = /policía nacional|policia nacional/.test(t) ? ['estrella', '#1a3c8c', 'Policía Nacional']
+      : /guardia civil/.test(t) ? ['escudo', '#1e6b3a', 'Guardia Civil']
+      : /policía canaria|policia canaria/.test(t) ? ['escudo', '#0a7d8c', 'Policía Canaria']
+      : /policía local|policia local/.test(t) ? ['escudo', '#2a6fd6', 'Policía Local']
+      : /salvamento marítimo|salvamento maritimo|sasemar|ccs /.test(t) ? ['ancla', '#e65100', 'Salvamento Marítimo']
+      : /aeropuerto|aena/.test(t) ? ['avion', '#455a64', 'Aeropuerto']
+      : /puerto|portuari/.test(t) ? ['ancla', '#1d3557', 'Puerto']
+      : /helicóptero|helicoptero|ges\b|bhelma|grupo de emergencias/.test(t) ? ['heli', '#ef6c00', 'Rescate / medios aéreos']
+      : /bomber|consorcio|parque|extinción|extincion/.test(t) ? ['llama', '#c62828', 'Bomberos']
+      : /forestal|medio ambiente|brifor/.test(t) ? ['hoja', '#2e7d32', 'Forestal']
+      : /hospital|suc\b|sanit|salud|urgencias|ambulanc/.test(t) ? ['cruz', '#d32f2f', 'Sanitario']
+      : /cecoes|coordinación|coordinacion|1-1-2|cecop/.test(t) ? ['antena', '#6a1b9a', 'Coordinación']
+      : ['edificio', b.fiab === 'simulado' ? '#7a4fc0' : '#546e7a', 'Instalación'];
+    return { svg: `<svg viewBox="0 0 24 24" aria-hidden="true">${SV[k[0]]}</svg>`, color: k[1], grupo: k[2] };
+  };
   R.feats = (o = {}) => {
     const f = [], lines = [], polys = [];
     const isla = o.isla && o.isla !== 'Todas' ? o.isla : null;
     const inIsla = u => !isla || (u && (u.isla === isla));
-    if (o.bases !== false) R.all('bases').filter(b => b.activa !== false && U.hasLoc(b.ubic) && inIsla(b.ubic) && (!o.org || b.organismo === o.org)).forEach(b => f.push({ id: b.id, lat: b.ubic.lat, lng: b.ubic.lng, kind: 'base', cls: b.fiab === 'simulado' ? 'sim' : '', label: b.nombre, glyph: 'B', info: () => `<b>${esc(b.nombre)}</b><br>${esc(b.organismo || '')}<br>${esc(b.ubic.municipio || '')} · ${esc(b.ubic.isla || '')}<br>${U.fiab(b.fiab)}<br>Vehículos: ${R.find('vehiculos', v => v.base === b.id).length}` }));
+    if (o.bases !== false) R.all('bases').filter(b => b.activa !== false && U.hasLoc(b.ubic) && inIsla(b.ubic) && (!o.org || b.organismo === o.org)).forEach(b => { const ic = R.baseIcon(b); f.push({ id: b.id, lat: b.ubic.lat, lng: b.ubic.lng, kind: 'base', cls: (b.fiab === 'simulado' ? 'sim ' : '') + (b.ubic.validada ? 'val' : ''), svg: ic.svg, color: ic.color, pend: !b.ubic.validada && /propuesta/.test(b.ubic.precision || ''), label: b.nombre + ' · ' + ic.grupo + (!b.ubic.validada && /propuesta/.test(b.ubic.precision || '') ? ' · ubicación pendiente de confirmar' : ''), glyph: 'B', info: () => `<b>${esc(b.nombre)}</b><br>${esc(b.organismo || '')}<br>${esc(b.ubic.municipio || '')} · ${esc(b.ubic.isla || '')}<br>${U.fiab(b.fiab)}<br>Vehículos: ${R.find('vehiculos', v => v.base === b.id).length}${b.direccion ? `<br>${esc(b.direccion)}` : ''}${b.verificacion ? `<br><i>${esc(b.verificacion)}</i>` : ''}${!b.ubic.validada && /propuesta/.test(b.ubic.precision || '') ? '<br><b style="color:#b26a00">Ubicación propuesta automáticamente: pendiente de confirmar</b>' : ''}` }); });
     if (o.veh !== false) R.all('vehiculos').forEach(v => {
       if (o.estado && v.estado !== o.estado) return; if (o.tipoV && v.tipo !== o.tipoV) return;
       const m = R.get('movilizaciones', v.movAct); let p = m ? E.posicion(m) : null;
