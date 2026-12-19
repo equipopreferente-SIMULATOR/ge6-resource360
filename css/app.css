@@ -219,3 +219,4 @@ html.touch a.btn{min-height:44px}
 
 @media(max-width:760px){.map-max{left:0!important}}
 body:has(.map-max) #fsf{display:none}
+#main .mapmax,.mapmax{background:#101418;color:#fff!important;border:1px solid #101418;font-weight:600;box-shadow:0 2px 8px rgba(0,0,0,.35);text-shadow:none;opacity:1}
