@@ -222,6 +222,16 @@
       if (!R.cfg('autoSim2')) { ampliarSim(); R.setCfg('autoSim2', Date.now()); }
       /* aplicar ubicaciones propuestas ya calculadas a bases que aún no tienen ninguna */
       if (window.R360_UBIC) R.all('bases').forEach(b => { const u = window.R360_UBIC[b.id]; if (u && !b.soloUbicValidada && (!U.hasLoc(b.ubic) || b.ubic.provisional)) { const w = R.map.where(u[0], u[1]); R.put('bases', Object.assign({}, b, { ubic: { lat: u[0], lng: u[1], isla: w?.isla || b.isla, municipio: w?.municipio || b.municipio, direccion: b.direccion || '', prov: u[2], precision: u[3] + ' · propuesta automática pendiente de confirmar', validada: false } }), { motivo: 'Ubicación propuesta incluida en el simulador' }); } });
+      if (!R.cfg('nucleosIGN') && window.R360_TOPO) {
+        R.all('bases').forEach(b => { if (b.ubic?.provisional && !b.ubic.validada) R.put('bases', Object.assign({}, b, { ubic: null }), { noHist: true }); });
+        const usados = {};
+        R.all('bases').filter(b => b.fiab === 'simulado' && b.organismo === 'Servicio de ejercicio (ficticio)' && !b.ubic?.validada).forEach(b => {
+          const mun = b.ubic?.municipio || b.municipio, cap = R.map.capitalMunicipio(mun); if (!cap) return;
+          const k = usados[mun] = (usados[mun] || 0) + 1, off = 0.0007 * k;
+          R.put('bases', Object.assign({}, b, { ubic: Object.assign({}, b.ubic, { lat: cap.lat + off, lng: cap.lng + off, fuente: 'Junto al núcleo de ' + cap.nombre + ' (NGBE-IGN) — ubicación de ejercicio, base ficticia', validada: false }) }), { motivo: 'Base de ejercicio trasladada al núcleo principal del municipio (acceso rodado)' });
+        });
+        R.setCfg('nucleosIGN', Date.now());
+      }
       /* el resto: punto PROVISIONAL en el núcleo aproximado de su municipio, repartidos en espiral para que no se solapen; nunca como ubicación definitiva */
       const nrm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\bde gran canaria\b|\bde chasna\b|\bde la palma\b|\bde el hierro\b/g, '').replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
       const ms = window.R360_GEO?.municipios || [], cnt = {};
@@ -229,8 +239,8 @@
         if (U.hasLoc(b.ubic) || !b.municipio || b.soloUbicValidada) return;
         const n = nrm(b.municipio); const m = ms.find(x => nrm(x.n) === n) || ms.find(x => nrm(x.n).includes(n) || n.includes(nrm(x.n)));
         if (!m) return;
-        const c = R.map.centroid(m), k = cnt[m.c] = (cnt[m.c] || 0) + 1, a = k * 2.4, r = 0.0011 * Math.sqrt(k);
-        R.put('bases', Object.assign({}, b, { ubic: { lat: c.lat + r * Math.sin(a), lng: c.lng + r * Math.cos(a), isla: window.R360_GEO.islas[m.i], municipio: m.n, direccion: b.direccion || '', prov: 'Centro aproximado del municipio (IGN)', precision: 'PROVISIONAL: situada en el municipio, no en su dirección · ubicación real pendiente de verificar', validada: false, provisional: true } }), { motivo: 'Ubicación provisional en su municipio' });
+        const cap = R.map.capitalMunicipio(m.n), c = cap || R.map.centroid(m), k = cnt[m.c] = (cnt[m.c] || 0) + 1, a = k * 2.4, r = 0.0011 * Math.sqrt(k);
+        R.put('bases', Object.assign({}, b, { ubic: { lat: c.lat + r * Math.sin(a), lng: c.lng + r * Math.cos(a), isla: window.R360_GEO.islas[m.i], municipio: m.n, direccion: b.direccion || '', prov: cap ? 'Junto al núcleo principal del municipio (' + cap.nombre + ', NGBE-IGN)' : 'Centro aproximado del municipio (IGN)', precision: 'PROVISIONAL: situada en el municipio, no en su dirección · ubicación real pendiente de verificar', validada: false, provisional: true } }), { motivo: 'Ubicación provisional en su municipio' });
       });
     } catch (e) { console.warn('autoCarga', e); }
   };
@@ -287,7 +297,7 @@
       const ms = R.cat && window.R360_GEO.municipios.filter(m => window.R360_GEO.islas[m.i] === isla);
       const pick = ms.sort((a, b) => b.p[0][0].length - a.p[0][0].length).slice(0, isla === 'Tenerife' || isla === 'Gran Canaria' ? 3 : 1);
       pick.forEach((m, j) => {
-        const c = R.map.centroid(m); const w = R.map.where(c.lat, c.lng);
+        const cap = R.map.capitalMunicipio(m.n); const c = cap ? { lat: cap.lat + 0.0007, lng: cap.lng + 0.0007 } : R.map.centroid(m); const w = R.map.where(c.lat, c.lng);
         const b = R.put('bases', { nombre: `Base de simulación ${isla} ${nombres[j]}`, organismo: 'Servicio de ejercicio (ficticio)', tipoOrg: 'Otro', tipo: 'Base de ejercicio', isla, municipio: w?.municipio || m.n, ubic: { lat: c.lat, lng: c.lng, isla: w?.isla || isla, municipio: w?.municipio || m.n, fuente: 'Centro aproximado del municipio (IGN) — ubicación de ejercicio', validada: false }, fiab: 'simulado', activa: true, fechaComp: U.today(), obs: 'Base ficticia para docencia. No corresponde a ninguna instalación real.' });
         const mk = (tipo, n, extra = {}) => R.put('vehiculos', Object.assign({ indicativo: `${tipo}-${isla.slice(0, 2).toUpperCase()}${j + 1}${n}`, tipo, base: b.id, estado: 'Disponible', fiab: 'simulado', combustible: 100, km: 0, mov: C.vt(tipo).mov, consumo100: 30 }, extra));
         const bup = mk('BUP', '1', { carga: { agua: { cap: 3000, act: 3000 }, espumogeno: { cap: 200, act: 200 }, aire: { cap: 8, act: 8 } }, aguaCap: 3000, espCap: 200 });

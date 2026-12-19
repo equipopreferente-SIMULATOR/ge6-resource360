@@ -142,12 +142,14 @@
     if (!el.closest('.picker')) map.on('moveend', () => { const c = map.getCenter(); M.lastView = { lat: c.lat, lng: c.lng, zoom: map.getZoom() }; });
     inst.setBase(opt.base || (M.satBlocked && !R.tiles?.ok ? 'ign' : 'hib'), M.satBlocked && !R.tiles?.ok);
     setTimeout(() => { if (document.body.contains(el) && !inst.dead) map.invalidateSize(); }, 60);
+    if (!el.closest('.picker')) M.cajaBuscar(el, x => map.setView([x.lat, x.lng], /núcleo/.test(x.precision) ? 16 : 15));
     inst.editar = (k, nombre, onOk) => {
       const m = inst.mk?.get(k); if (!m) return false;
       map.closePopup(); const p0 = m.getLatLng();
       if (inst.cluster.hasLayer(m)) { inst.cluster.removeLayer(m); inst.free.addLayer(m); }
       m._reub = true; const wasDrag = m.dragging?.enabled(); m.dragging?.enable(); m.getElement()?.classList.add('mk-mov');
-      M.barraReubicar(el, nombre, () => m.getLatLng(), async ok => { if (!wasDrag) m.dragging?.disable(); setTimeout(() => { m._reub = false; m._h = ''; }, 50); m.getElement()?.classList.remove('mk-mov'); if (!ok || !(await onOk(m.getLatLng()))) m.setLatLng(p0); });
+      el._reubSet = p => m.setLatLng([p.lat, p.lng]);
+      M.barraReubicar(el, nombre, () => m.getLatLng(), async ok => { el._reubSet = null; if (!wasDrag) m.dragging?.disable(); setTimeout(() => { m._reub = false; m._h = ''; }, 50); m.getElement()?.classList.remove('mk-mov'); if (!ok || !(await onOk(m.getLatLng()))) m.setLatLng(p0); });
       return true;
     };
     el._r360 = inst;
@@ -310,10 +312,12 @@
       destroy() { try { markers.forEach(m => m.remove()); map.remove(); } catch (e) { } }
     };
     map.once('load', applyAll);
+    M.cajaBuscar(el, x => map.flyTo({ center: [x.lng, x.lat], zoom: /núcleo/.test(x.precision) ? 16 : 15, speed: 1.4 }));
     inst.editar = (k, nombre, onOk) => {
       const m = markers.find(x => x._k === k); if (!m) return false;
       m.getPopup()?.remove(); const p0 = m.getLngLat(); m._reub = true; const wasDrag = m.isDraggable(); m.setDraggable(true); m.getElement().classList.add('mk-mov');
-      M.barraReubicar(map.getContainer(), nombre, () => m.getLngLat(), async ok => { m.setDraggable(wasDrag); setTimeout(() => m._reub = false, 50); m.getElement().classList.remove('mk-mov'); if (!ok || !(await onOk(m.getLngLat()))) m.setLngLat(p0); });
+      map.getContainer()._reubSet = p => m.setLngLat([p.lng, p.lat]);
+      M.barraReubicar(map.getContainer(), nombre, () => m.getLngLat(), async ok => { map.getContainer()._reubSet = null; m.setDraggable(wasDrag); setTimeout(() => m._reub = false, 50); m.getElement().classList.remove('mk-mov'); if (!ok || !(await onOk(m.getLngLat()))) m.setLngLat(p0); });
       return true;
     };
     el._r360 = inst;
@@ -466,10 +470,49 @@
      4) Google Places/Geocoding si está conectado. Nunca se inventan coordenadas: sin resultados se informa. */
   const jsonp = (url, ms = 9000) => new Promise((res, rej) => { const cb = '__r360cb' + Math.random().toString(36).slice(2); const s = document.createElement('script'); const t = setTimeout(() => { delete window[cb]; s.remove(); rej(new Error('Sin respuesta')); }, ms); window[cb] = d => { clearTimeout(t); delete window[cb]; s.remove(); res(d); }; s.onerror = () => { clearTimeout(t); delete window[cb]; s.remove(); rej(new Error('Servicio no accesible desde esta vista')); }; s.src = url + (url.includes('?') ? '&' : '?') + 'callback=' + cb; document.head.appendChild(s); });
   let lastNomi = 0;
+  /* ---------- Buscador de topónimos local (NGBE-IGN, sin conexión) ---------- */
+  const nrmT = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9ñ ]/g, ' ').replace(/\s+/g, ' ').trim();
+  let TOPO = null;
+  M.topoBuscar = (q, max = 12) => {
+    const T = window.R360_TOPO; if (!T) return [];
+    if (!TOPO) TOPO = T.p.map(r => ({ n: r[0], k: nrmT(r[0]), t: T.tipos[r[1]], ti: r[1], lat: r[2], lng: r[3] }));
+    const qn = nrmT(q); if (qn.length < 2) return [];
+    const ws = qn.split(' ');
+    const res = [];
+    for (const x of TOPO) {
+      if (!ws.every(w => x.k.includes(w))) continue;
+      const sc = (x.k === qn ? 0 : x.k.startsWith(qn) ? 1 : (' ' + x.k).includes(' ' + ws[0]) ? 2 : 3) * 100 + x.ti;
+      res.push([sc, x]);
+    }
+    return res.sort((a, b) => a[0] - b[0]).slice(0, max).map(([, x]) => { const w = M.where(x.lat, x.lng); return { nombre: x.n, tipo: x.t, lat: x.lat, lng: x.lng, isla: w?.isla || '', municipio: w?.municipio || '', direccion: [x.t, w?.municipio, w?.isla].filter(Boolean).join(' · '), prov: 'Nomenclátor IGN (NGBE)', precision: /Capital|Núcleo|Entidad|Barrio/.test(x.t) ? 'núcleo de población' : 'topónimo' }; });
+  };
+  /* Capital (núcleo principal) de cada municipio según el NGBE: punto con acceso rodado, mejor que el centro geométrico */
+  let CAPS = null;
+  M.capitalMunicipio = mun => {
+    const T = window.R360_TOPO; if (!T) return null;
+    if (!CAPS) { CAPS = {}; const ti = T.tipos.indexOf('Capital de municipio'); T.p.filter(r => r[1] === ti).forEach(r => { const w = M.where(r[2], r[3]); if (w && !CAPS[w.municipio]) CAPS[w.municipio] = { lat: r[2], lng: r[3], nombre: r[0] }; }); }
+    return CAPS[mun] || null;
+  };
+  /* Caja de búsqueda flotante sobre un mapa: centra el mapa y, si hay una reubicación en curso, lleva allí el icono */
+  M.cajaBuscar = (cont, irA) => {
+    const d = document.createElement('div'); d.className = 'mapsearch';
+    d.innerHTML = '<input type="search" placeholder="Buscar pueblo, barrio, barranco, playa…" aria-label="Buscar lugar en el mapa"><div class="msres" hidden></div>';
+    cont.appendChild(d);
+    const inp = d.querySelector('input'), res = d.querySelector('.msres'); let lista = [], sel = -1;
+    const pinta = () => { res.hidden = !lista.length; res.innerHTML = lista.map((x, i) => `<button type="button" data-i="${i}" class="${i === sel ? 'on' : ''}"><b>${esc(x.nombre)}</b><small>${esc(x.direccion)}</small></button>`).join('') + (lista.length ? '<p class="msfuente">Nomenclátor Geográfico Básico © IGN</p>' : ''); };
+    const elegir = x => { if (!x) return; res.hidden = true; inp.value = x.nombre; irA(x); if (cont._reubSet) { cont._reubSet(x); R.emit('toast', { t: `Icono llevado a «${x.nombre}». Ajústalo arrastrándolo hasta un punto con acceso rodado y pulsa «Confirmar ubicación».` }); } };
+    inp.addEventListener('input', () => { lista = inp.value.trim().length >= 2 ? M.topoBuscar(inp.value) : []; sel = -1; pinta(); if (!lista.length && inp.value.trim().length >= 3) { res.hidden = false; res.innerHTML = '<p class="msfuente">Sin resultados en el nomenclátor.</p>'; } });
+    inp.addEventListener('keydown', e => { if (e.key === 'ArrowDown') { sel = Math.min(lista.length - 1, sel + 1); pinta(); e.preventDefault(); } else if (e.key === 'ArrowUp') { sel = Math.max(0, sel - 1); pinta(); e.preventDefault(); } else if (e.key === 'Enter') { elegir(lista[sel >= 0 ? sel : 0]); e.preventDefault(); } else if (e.key === 'Escape') { res.hidden = true; } e.stopPropagation(); });
+    res.addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) elegir(lista[+b.dataset.i]); });
+    ['mousedown', 'touchstart', 'dblclick', 'wheel', 'click', 'keydown'].forEach(ev => d.addEventListener(ev, e => e.stopPropagation()));
+    document.addEventListener('click', e => { if (!d.contains(e.target)) res.hidden = true; });
+    return d;
+  };
   M.geocode = async q => {
     q = String(q || '').trim(); if (!q) return { res: [], avisos: [] };
     const out = [], avisos = [];
     const c = M.parseLink(q); if (U.hasLoc(c)) { const w = M.where(c.lat, c.lng); return { res: [{ nombre: 'Coordenadas introducidas', direccion: `${c.lat.toFixed(6)}, ${c.lng.toFixed(6)}`, lat: c.lat, lng: c.lng, prov: 'Coordenadas', precision: 'exacta', isla: w?.isla, municipio: w?.municipio }], avisos: w ? [] : ['Las coordenadas quedan fuera de los límites municipales de Canarias.'] }; }
+    M.topoBuscar(q, 8).forEach(x => out.push(x));
     const pk = q.match(/\b(GC|TF|LZ|FV|LP|LG|EH|HI|GM)\s*-?\s*(\d+[A-Z]?)\b.*?(?:km|pk|p\.k\.|kilómetro|kilometro)\s*([\d.,]+)/i);
     try {
       R.quota.take('geocode');
