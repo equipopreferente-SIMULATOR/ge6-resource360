@@ -113,6 +113,7 @@
         dat: box => {
           box.innerHTML = `<div class="cards"><div class="card"><h4>Datos de referencia documentados</h4><p>${R.REF_BASES.length} instalaciones y organismos con fuente, enlace y nivel de fiabilidad. Las ubicaciones no publicadas quedan pendientes de verificar.</p><button class="pri" id="dRef">Cargar / actualizar referencias</button></div>
             <div class="card"><h4>Inventario policial de Canarias</h4><p>${window.R360_POLICIA ? window.R360_POLICIA.registros.length : 0} dependencias (Policía Nacional, Guardia Civil, Policías Locales y Policía Canaria) con dirección pública y fuente. Entran como <b>no habilitadas para movilización</b> y sin vehículos ni dotación reales.</p><button class="pri" id="dPol">Cargar inventario policial</button><p class="note">Fuente: inventario aportado por el docente (consulta 19/12/2026). Requiere confirmación del instructor.</p></div>
+            <div class="card"><h4>Bomberos y extinción (inventario específico)</h4><p>${window.R360_BOM ? window.R360_BOM.registros.length : 0} registros: parques profesionales, retenes, voluntarios, bases forestales, SSEI de Aena y proyectos. Solo se dibujan los que tienen coordenada validada; el resto queda «pendiente de ubicar» hasta que lo fijes con «Ubicar / trasladar».</p><button class="pri" id="dBom">Cargar inventario de bomberos</button><p class="note">Material docente (${window.R360_BOM?.fecha_consulta || ''}). No es un censo oficial ni disponibilidad real.</p></div>
             <div class="card"><h4>Grupos de emergencias (inventario complementario)</h4><p>${window.R360_COMP ? window.R360_COMP.registros.length : 0} registros: bomberos, GES, UAE, forestales, SUC, hospitales, Salvamento Marítimo, UME, GREIM, SAR, SSEI de Aena, CECOES y CECOPIN. Sin vehículos ni dotación reales; no habilitados para movilización.</p><button class="pri" id="dComp">Cargar inventario complementario</button><p class="note">Fuente: inventario aportado por el docente (${window.R360_COMP?.fecha || ''}). Ninguna coordenada verificada; ${window.R360_COMP?.grupos_pendientes?.length || 0} grupos pendientes de completar.</p></div>
             <div class="card"><h4>Protección Civil y voluntariado</h4><p>${window.R360_PC ? window.R360_PC.registros.length : 0} registros (agrupaciones de Protección Civil, voluntariado de emergencias, Cruz Roja y bomberos voluntarios). Entran <b>no habilitados para movilización</b>, sin vehículos ni personal reales.</p><button class="pri" id="dPC">Cargar inventario de Protección Civil</button><p class="note">Fuente: inventario aportado por el docente. No es un censo oficial; requiere confirmación del instructor.</p></div>
             <div class="card"><h4>Localizar bases sin coordenadas</h4><p>Busca cada dirección en CartoCiudad (IGN) y OpenStreetMap y <b>propone</b> un punto dentro de su municipio. Queda marcado como «ubicación propuesta, pendiente de confirmar»: revísalo con «Ubicar / trasladar» en Bases operativas.</p><button class="pri" id="dGeo">Localizar automáticamente</button><p id="dGeoP" class="note"></p></div>
@@ -122,6 +123,7 @@
           const clk = () => box.querySelector('#dClk') && (box.querySelector('#dClk').textContent = U.fmtT(R.clock.now())); clk(); const off = R.on('tick', clk);
           box.querySelector('#dRef').onclick = () => { R.mods.admin.cargarRef(); };
           box.querySelector('#dPol').onclick = () => R.mods.admin.cargarPolicia();
+          box.querySelector('#dBom').onclick = () => R.mods.admin.cargarBomberos();
           box.querySelector('#dComp').onclick = () => R.mods.admin.cargarPolicia(window.R360_COMP, 'complementario de grupos de emergencias', 'comp-');
           box.querySelector('#dPC').onclick = () => R.mods.admin.cargarPolicia(window.R360_PC, 'de Protección Civil y voluntariado', 'pc-');
           box.querySelector('#dGeo').onclick = e => R.mods.admin.geolocalizar(e.target, box.querySelector('#dGeoP'));
@@ -166,6 +168,47 @@
     R.log('admin', `Inventario ${etiqueta}: ${n} registros nuevos (${ya} ya existían). Pendientes de localizar y confirmar.`);
     ui.toast(`Inventario ${etiqueta}: ${n} registros cargados${ya ? `, ${ya} ya estaban` : ''}. Pulsa «Localizar automáticamente» para proponer su ubicación.`);
   };
+  /* INVENTARIO DE BOMBEROS: reglas propias del fichero → solo se dibuja con coordenada validada (o fijada por el instructor); nunca centro de municipio ni de aeropuerto */
+  const cargarBomberos = (P = window.R360_BOM) => {
+    if (!P) return ui.toast('No se encuentra el inventario de bomberos.', 'err');
+    const nn = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const famR = r => r.tipo === 'proyecto_no_operativo' ? null : r.tipo === 'voluntario' ? 'vol' : r.tipo === 'forestal' ? 'for' : r.tipo === 'aeroportuario' ? 'ssei' : 'bom';
+    const famB = b => b.cat === 'BOM' ? 'bom' : ['FOR', 'EIRIF', 'BRIF'].includes(b.cat) ? 'for' : b.cat === 'SSEI' ? 'ssei' : /^pc-/.test(b.id) && /bomberos voluntarios/i.test((b.nombre || '') + ' ' + (b.organismo || '')) ? 'vol' : /^ref-/.test(b.id) && FAM(b) === 'bom' ? 'bom' : null;
+    const pal = t => new Set(nn(t).split(/[^a-z0-9]+/).filter(w => w.length > 3 && !/^(parque|bomberos|base|calle|avenida|de|del|las|los|forestal|voluntarios)$/.test(w)));
+    const usados = new Set(); let n = 0, ya = 0, sust = 0, conPunto = 0;
+    const CAT = r => r.tipo === 'voluntario' ? 'BOMV' : r.tipo === 'aeroportuario' ? 'SSEI' : r.tipo === 'forestal' ? (/eirif/i.test(r.nombre) ? 'EIRIF' : /brif\b/i.test(r.nombre) && !/brifor/i.test(r.nombre) ? 'BRIF' : 'FOR') : 'BOM';
+    const TIPO = { urbano_profesional: 'Parque profesional', reten_profesional: 'Retén profesional', voluntario: 'Bomberos voluntarios', forestal: 'Base forestal', aeroportuario: 'SSEI aeroportuario', insular_intervencion: 'Intervención insular', proyecto_no_operativo: 'Proyecto (no operativo)' };
+    P.registros.forEach(r => {
+      const id = 'bom-' + r.id; if (R.get('bases', id)) { ya++; return; }
+      /* duplicados: misma familia de servicio y mismo municipio en inventarios anteriores */
+      const f = famR(r), mun = nn(r.municipio);
+      let dup = null, extra = [];
+      if (f && mun) {
+        const cand = R.all('bases').filter(b => !usados.has(b.id) && b.activa !== false && famB(b) === f && mun.split(' / ').some(m => nn(b.municipio) === m.trim()));
+        const pr = pal(r.nombre + ' ' + (r.localidad || '') + ' ' + (r.direccion || ''));
+        const sc = b => [...pal(b.nombre + ' ' + (b.localidad || '') + ' ' + (b.direccion || ''))].filter(w => pr.has(w)).length;
+        dup = cand.length === 1 ? cand[0] : cand.map(b => [b, sc(b)]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+        extra = cand.filter(b => b !== dup && sc(b) >= 2 && !(b.ubic?.validada || b.fiab === 'instructor'));
+      }
+      if (dup && (dup.ubic?.validada || dup.fiab === 'instructor')) { usados.add(dup.id); R.put('bases', Object.assign({}, dup, { idBomberos: r.id, obs: [dup.obs, 'Coincide con ' + r.id + ' del inventario de bomberos (se conserva esta ficha validada).'].filter(Boolean).join(' ') }), { motivo: 'Enlace con inventario de bomberos' }); ya++; return; }
+      const ver = r.coordenadas_verificadas === true && r.latitud != null && r.longitud != null;
+      const w = ver ? R.map.where(r.latitud, r.longitud) : null;
+      const activa = !/proyecto_no_operativo/.test(r.tipo) && !/no_habilitar|cierre_reportado/.test(r.situacion_operativa_publicada || '');
+      R.put('bases', { id, nombre: r.nombre, organismo: r.organismo || r.cuerpo, tipoOrg: 'Bomberos', cat: CAT(r), tipo: TIPO[r.tipo] || r.tipo, isla: r.isla, municipio: r.municipio || 'Pendiente de verificar', localidad: r.localidad, direccion: r.direccion || 'Pendiente de verificar',
+        fiab: 'pendiente', verificacion: String(r.estado_verificacion || '').replace(/_/g, ' '), precisionFuente: String(r.precision_ubicacion || '').replace(/_/g, ' '), situacionPublicada: String(r.situacion_operativa_publicada || '').replace(/_/g, ' '),
+        fuente: 'Inventario de bomberos GE6 (docente, ' + P.fecha_consulta + ')', url: (r.fuentes || [])[0] || '', fuentes: r.fuentes || [], googleMaps: r.google_maps_busqueda || '',
+        obs: [r.nota, ver ? 'Coordenadas publicadas en fuente documental oficial; no comprobación física actual. Revisar acceso rodado.' : 'Sin coordenada validada: no se dibuja en el mapa hasta que el instructor la fije con «Ubicar / trasladar».', 'Sin vehículos ni dotación reales.'].filter(Boolean).join(' '),
+        competencias: (r.competencias_orientativas || []).join('; ') + ((r.competencias_orientativas || []).length ? ' (orientativo)' : ''), capacidades: 'Pendiente de verificar', recursosPublicados: 'No publicados en la fuente consultada',
+        origen: 'inventario-bomberos', activa, habilitadaMovilizacion: false, requiereConfirmacion: true, requiereCalendario: /reten/.test(r.tipo) && /temporal|estacional/.test(r.situacion_operativa_publicada || ''), soloUbicValidada: true, sustituyeA: dup?.id || null,
+        ubic: ver ? { lat: r.latitud, lng: r.longitud, isla: w?.isla || r.isla, municipio: w?.municipio || r.municipio, direccion: r.direccion || '', prov: 'Coordenadas publicadas en fuente documental', precision: 'publicada en la fuente · pendiente de confirmar por el instructor', validada: false } : null }, { motivo: 'Carga del inventario de bomberos' });
+      n++; if (ver) conPunto++;
+      extra.forEach(b => { usados.add(b.id); R.put('bases', Object.assign({}, b, { activa: false, sustituidoPor: id, obs: [b.obs, 'Sustituida por ' + id + ' (inventario de bomberos). Se oculta para no duplicar.'].filter(Boolean).join(' ') }), { motivo: 'Duplicado sustituido por inventario de bomberos' }); sust++; });
+      if (dup) { usados.add(dup.id); R.put('bases', Object.assign({}, dup, { activa: false, sustituidoPor: id, obs: [dup.obs, 'Sustituida por ' + id + ' (inventario de bomberos, más específico). Se oculta para no duplicar.'].filter(Boolean).join(' ') }), { motivo: 'Duplicado sustituido por inventario de bomberos' }); sust++; }
+    });
+    /* bases de bomberos ya existentes que tenían un punto provisional: se retira (regla del inventario de bomberos) */
+    R.log('admin', `Inventario de bomberos: ${n} registros nuevos (${conPunto} con coordenada validada), ${sust} duplicados anteriores ocultados, ${ya} ya existían.`);
+    ui.toast(`Bomberos: ${n} registros cargados, ${conPunto} en el mapa con coordenada validada; el resto pendiente de ubicar por el instructor.`);
+  };
   /* Carga automática (sin pulsar nada) de las referencias y de los inventarios aportados por el docente; no duplica ni sobrescribe */
   const autoCarga = () => {
     try {
@@ -173,15 +216,16 @@
       if (window.R360_POLICIA && !R.get('bases', 'pol-' + window.R360_POLICIA.registros[0].id)) cargarPolicia();
       if (window.R360_PC && !R.get('bases', 'pc-' + window.R360_PC.registros[0].id)) cargarPolicia(window.R360_PC, 'de Protección Civil y voluntariado', 'pc-');
       if (window.R360_COMP && !R.cfg('compCargado')) { cargarPolicia(window.R360_COMP, 'complementario de grupos de emergencias', 'comp-'); R.setCfg('compCargado', Date.now()); }
+      if (window.R360_BOM && !R.cfg('bomCargado')) { cargarBomberos(); R.setCfg('bomCargado', Date.now()); }
       /* dotación de simulación (ficticia, marcada «simulado») una sola vez si no hay ningún vehículo, para que la búsqueda de recursos funcione */
       if (!R.all('vehiculos').length && !R.cfg('autoSim')) { generarSim(['Gran Canaria', 'Tenerife', 'Lanzarote', 'Fuerteventura', 'La Palma', 'La Gomera', 'El Hierro']); R.setCfg('autoSim', Date.now()); }
       /* aplicar ubicaciones propuestas ya calculadas a bases que aún no tienen ninguna */
-      if (window.R360_UBIC) R.all('bases').forEach(b => { const u = window.R360_UBIC[b.id]; if (u && (!U.hasLoc(b.ubic) || b.ubic.provisional)) { const w = R.map.where(u[0], u[1]); R.put('bases', Object.assign({}, b, { ubic: { lat: u[0], lng: u[1], isla: w?.isla || b.isla, municipio: w?.municipio || b.municipio, direccion: b.direccion || '', prov: u[2], precision: u[3] + ' · propuesta automática pendiente de confirmar', validada: false } }), { motivo: 'Ubicación propuesta incluida en el simulador' }); } });
+      if (window.R360_UBIC) R.all('bases').forEach(b => { const u = window.R360_UBIC[b.id]; if (u && !b.soloUbicValidada && (!U.hasLoc(b.ubic) || b.ubic.provisional)) { const w = R.map.where(u[0], u[1]); R.put('bases', Object.assign({}, b, { ubic: { lat: u[0], lng: u[1], isla: w?.isla || b.isla, municipio: w?.municipio || b.municipio, direccion: b.direccion || '', prov: u[2], precision: u[3] + ' · propuesta automática pendiente de confirmar', validada: false } }), { motivo: 'Ubicación propuesta incluida en el simulador' }); } });
       /* el resto: punto PROVISIONAL en el núcleo aproximado de su municipio, repartidos en espiral para que no se solapen; nunca como ubicación definitiva */
       const nrm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\bde gran canaria\b|\bde chasna\b|\bde la palma\b|\bde el hierro\b/g, '').replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
       const ms = window.R360_GEO?.municipios || [], cnt = {};
       R.all('bases').forEach(b => {
-        if (U.hasLoc(b.ubic) || !b.municipio) return;
+        if (U.hasLoc(b.ubic) || !b.municipio || b.soloUbicValidada) return;
         const n = nrm(b.municipio); const m = ms.find(x => nrm(x.n) === n) || ms.find(x => nrm(x.n).includes(n) || n.includes(nrm(x.n)));
         if (!m) return;
         const c = R.map.centroid(m), k = cnt[m.c] = (cnt[m.c] || 0) + 1, a = k * 2.4, r = 0.0011 * Math.sqrt(k);
@@ -191,7 +235,7 @@
   };
   const geolocalizar = async (btn, out) => {
     const nn = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-    const lista = R.all('bases').filter(b => !U.hasLoc(b.ubic) && b.direccion && !/pendiente/i.test(b.direccion));
+    const lista = R.all('bases').filter(b => (!U.hasLoc(b.ubic) || b.ubic.provisional) && b.activa !== false && !b.soloUbicValidada && b.direccion && !/pendiente/i.test(b.direccion));
     if (!lista.length) return ui.toast('No hay bases con dirección pendientes de localizar.');
     if (!(await ui.confirm(`Se buscarán ${lista.length} direcciones en CartoCiudad (IGN) y OpenStreetMap, una a una (unos ${Math.ceil(lista.length * 1.4 / 60)} min). Los puntos quedarán como propuesta pendiente de confirmar. ¿Continuar?`))) return;
     const lim = R.cfg('limites', {}); if ((lim.geocode ?? 300) < lista.length + 50) R.setCfg('limites', Object.assign({}, lim, { geocode: lista.length + 300 }));
@@ -259,7 +303,7 @@
     R.log('admin', `Dotación de simulación generada para: ${islas.join(', ')}`); ui.toast('Dotación de simulación creada (marcada como simulada).');
   };
   R.register({
-    id: 'admin', n: 'Configuración y administración', grp: 'Sistema', cargarRef, generarSim, cargarPolicia, geolocalizar, autoCarga, mount(el) {
+    id: 'admin', n: 'Configuración y administración', grp: 'Sistema', cargarRef, generarSim, cargarPolicia, cargarBomberos, geolocalizar, autoCarga, mount(el) {
       const tar = R.cfg('tarifas', E.T_TAR), tie = Object.assign({}, E.T_DEF, R.cfg('tiempos', {})), rh = R.cfg('rrhh', { maxHoras: 24, aviso: 12 });
       const cov = () => { const bs = R.all('bases'); const by = U.groupBy(bs, b => b.ubic?.isla || b.isla || 'Sin isla'); return ui.table(Object.entries(by).map(([k, a]) => ({ id: k, k, a })), [{ l: 'Isla', k: 'k' }, { l: 'Registros', v: r => r.a.length }, { l: 'Verificados oficialmente', v: r => r.a.filter(b => b.fiab === 'oficial').length }, { l: 'Estimados (medios)', v: r => r.a.filter(b => b.fiab === 'estimado').length }, { l: 'Validados por instructor', v: r => r.a.filter(b => b.fiab === 'instructor' || b.ubic?.validada).length }, { l: 'Pendientes', v: r => r.a.filter(b => b.fiab === 'pendiente').length }, { l: 'Simulados', v: r => r.a.filter(b => b.fiab === 'simulado').length }, { l: 'Con ubicación', v: r => r.a.filter(b => U.hasLoc(b.ubic)).length }], { empty: 'Sin datos. Carga las referencias desde el Panel del instructor.' }); };
       el.innerHTML = `<div class="cards">
