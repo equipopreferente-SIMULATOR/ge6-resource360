@@ -123,6 +123,7 @@
   E.destinos = inc => [
     U.hasLoc(inc.crm) && { k: 'crm', n: 'CRM · Centro de recepción de medios', p: inc.crm },
     U.hasLoc(inc.pma) && { k: 'pma', n: 'PMA · Puesto de mando avanzado', p: inc.pma },
+    U.hasLoc(inc.asignado) && { k: 'asig', n: 'Lugar asignado' + (inc.asignado.nombre ? ' · ' + inc.asignado.nombre : ''), p: inc.asignado },
     U.hasLoc(inc.ubic) && { k: 'inc', n: 'Lugar de la emergencia', p: inc.ubic }].filter(Boolean);
   /* por defecto: los vehículos de mando van al PMA; el resto al CRM si existe; si no, al PMA; si no, a la emergencia */
   E.destinoDef = (inc, v) => { const d = E.destinos(inc); const mando = v && E.caps(v).caps.some(c => c === 'mando' || c === 'pma'); return (mando && d.find(x => x.k === 'pma')) || d[0] || null; };

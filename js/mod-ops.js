@@ -54,7 +54,7 @@
     });
     if (o.inc !== false) R.find('incidentes', i => i.estado !== 'Cerrado' && U.hasLoc(i.ubic) && inIsla(i.ubic)).forEach(i => {
       f.push({ id: i.id, lat: i.ubic.lat, lng: i.ubic.lng, kind: 'inc', noCluster: true, label: i.num + ' · ' + C.it(i.tipo).n, glyph: '!', info: () => `<b>${esc(i.num)}</b> ${esc(C.it(i.tipo).n)}<br>${esc(i.ubic.municipio || '')}<br>Gravedad: ${esc(i.gravedad)} · Prioridad ${esc(i.prioridad)}<br>${esc(i.descripcion || '').slice(0, 160)}` });
-      ['pma', 'crm'].forEach(k => U.hasLoc(i[k]) && f.push({ lat: i[k].lat, lng: i[k].lng, kind: k, noCluster: true, label: k.toUpperCase() + ' ' + i.num, glyph: k.toUpperCase() }));
+      ['pma', 'crm', 'asignado'].forEach(k => U.hasLoc(i[k]) && f.push({ lat: i[k].lat, lng: i[k].lng, kind: k === 'asignado' ? 'pma' : k, noCluster: true, label: (k === 'asignado' ? 'Lugar asignado' : k.toUpperCase()) + ' ' + i.num, glyph: k === 'asignado' ? 'LA' : k.toUpperCase() }));
     });
     if (o.puntos !== false) R.all('puntos').filter(p => U.hasLoc(p.ubic) && inIsla(p.ubic)).forEach(p => f.push({ id: p.id, lat: p.ubic.lat, lng: p.ubic.lng, kind: 'pto', label: p.tipo + ': ' + p.nombre, glyph: p.tipo.slice(0, 2).toUpperCase(), info: `<b>${esc(p.tipo)}</b><br>${esc(p.nombre)}` }));
     R.all('cortes').filter(c => c.activo && U.hasLoc(c.ubic)).forEach(c => polys.push({ circle: c.ubic, r: c.radio || 150, color: '#b00020', label: 'Corte: ' + c.nombre }));
@@ -207,7 +207,7 @@
       box.innerHTML = `<div class="incd"><div><dl class="dl"><dt>Número</dt><dd>${esc(x.num)}</dd><dt>Fecha y hora</dt><dd>${U.fmtT(x.tAviso)}</dd><dt>Tipología</dt><dd>${esc(C.it(x.tipo).n)}</dd><dt>Ubicación</dt><dd>${ui.locTxt(x.ubic)} <button class="sm" data-a="loc">${U.hasLoc(x.ubic) ? 'Corregir' : 'Localizar'}</button></dd>${x.carretera ? `<dt>Vía</dt><dd>${esc(x.carretera)} PK ${esc(x.pk || '?')} · sentido ${esc(x.sentido || '—')} · calzada ${esc(x.calzada || '—')} · ${esc(x.carriles ?? '—')} carriles bloqueados</dd><dt>Accesos</dt><dd>Disponibles: ${esc(x.accesosDisp || '—')}<br>Afectados: ${esc(x.accesosAfect || '—')}</dd>` : ''}<dt>Alertante</dt><dd>${esc(x.alertante || '—')}</dd><dt>Gravedad / prioridad</dt><dd>${esc(x.gravedad)} · P${esc(x.prioridad)}</dd><dt>Afectados</dt><dd>${esc(x.afectados ?? '—')}</dd><dt>Riesgos</dt><dd>${esc((x.riesgos || []).join(', ') || '—')}</dd><dt>Plan</dt><dd>${esc(x.plan || C.it(x.tipo).plan)}</dd><dt>Responsable</dt><dd>${esc(x.responsable || '—')}</dd><dt>Estado</dt><dd>${esc(x.estado)}</dd></dl>
         <h4>Necesidades orientativas</h4><p>${Object.entries(v.nec).map(([c, n]) => `${esc(C.CAPS[c] || c)} ×${n} (${v.aport[c] || 0})`).join(' · ') || '—'}</p>${v.faltan.length ? `<p class="err">Sin cubrir: ${esc(v.faltan.join('; '))}</p>` : ''}${v.innecesarios.length ? `<p class="warn">Recursos sin función en esta tipología: ${esc(v.innecesarios.join(', '))}</p>` : ''}${v.exceso.length ? `<p class="warn">Posible exceso: ${esc(v.exceso.join('; '))}</p>` : ''}
         <div class="bar"><button class="pri" data-a="buscar">Buscar recursos</button><button data-a="repetir" title="Vuelve a mostrar y leer en voz alta el aviso recibido">Repetir aviso</button>${U.hasLoc(x.ubic) ? `<a class="btn" target="_blank" rel="noopener" href="https://www.google.com/maps/@?api=1&map_action=map&center=${x.ubic.lat},${x.ubic.lng}&zoom=20&basemap=satellite" title="Abre Google Maps en satélite a máximo detalle en una pestaña nueva">Satélite máximo detalle ↗</a><a class="btn" target="_blank" rel="noopener" href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${x.ubic.lat},${x.ubic.lng}" title="Abre Street View en el punto, si hay imágenes">Street View ↗</a>` : ''}<button data-a="pma">Ubicar PMA</button><button data-a="crm">Ubicar CRM</button><button data-a="punto">Añadir elemento operativo</button><button data-a="editar">Editar</button><button data-a="cerrar" class="ghost">Cerrar emergencia</button></div></div>
-        <div><h4>Recursos movilizados</h4>${ui.table(movs, [{ l: 'Recurso', v: m => R.get('vehiculos', m.veh)?.indicativo }, { l: 'Fase', h: m => ui.statusTag(m.fase) }, { l: 'Destino', v: m => ({ crm: 'CRM', pma: 'PMA', inc: 'Emergencia' })[m.destinoTipo] || (U.hasLoc(m.destino) ? 'Punto asignado' : '—') }, { l: 'Salida', v: m => U.fmtHM(m.tSalida) }, { l: 'ETA', v: m => U.fmtHM(m.tLlegadaPrev) }, { l: 'Distancia', v: m => U.km(m.dist) }], { empty: 'Ninguno.' })}
+        <div><h4>Recursos movilizados</h4>${ui.table(movs, [{ l: 'Recurso', v: m => R.get('vehiculos', m.veh)?.indicativo }, { l: 'Fase', h: m => ui.statusTag(m.fase) }, { l: 'Destino', v: m => ({ crm: 'CRM', pma: 'PMA', asig: 'Lugar asignado', inc: 'Emergencia' })[m.destinoTipo] || (U.hasLoc(m.destino) ? 'Punto asignado' : '—') }, { l: 'Salida', v: m => U.fmtHM(m.tSalida) }, { l: 'ETA', v: m => U.fmtHM(m.tLlegadaPrev) }, { l: 'Distancia', v: m => U.km(m.dist) }], { empty: 'Ninguno.' })}
         <h4>Cronología</h4><div class="log">${R.find('eventos', e => e.inc === id).sort((a, b) => a.sim - b.sim).map(e => `<div class="ev"><time>${U.fmtT(e.sim)}</time> ${esc(e.texto)}</div>`).join('') || '<p class="empty">Sin eventos.</p>'}</div></div></div>`;
       box.querySelectorAll('[data-a]').forEach(b => b.onclick = async () => {
         const a = b.dataset.a;
@@ -228,6 +228,19 @@
     ui.modal({ title: 'Emergencia ' + i.num, body: box, wide: true }).then(off);
   };
   /* BUSCAR RECURSOS: compatibles, con distancia y ETA reales (o aviso si no hay motor) y ordenación múltiple */
+  /* Destinos configurables en el mapa: PMA, CRM y lugar asignado (se guardan en la emergencia) */
+  const DEST_N = { pma: 'PMA · Puesto de mando avanzado', crm: 'CRM · Centro de recepción de medios', asig: 'Lugar asignado', inc: 'Lugar de la emergencia' };
+  const DEST_CAMPO = { pma: 'pma', crm: 'crm', asig: 'asignado' };
+  const opDestinos = (inc, sel) => ['pma', 'crm', 'asig', 'inc'].map(k => { const p = k === 'inc' ? inc.ubic : inc[DEST_CAMPO[k]]; return `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(DEST_N[k])}${k === 'asig' && p?.nombre ? ' · ' + esc(p.nombre) : ''}${U.hasLoc(p) ? '' : ' — sin ubicar (se fija en el mapa)'}</option>`; }).join('');
+  const fijarDestino = async (incId, k) => {
+    const x = R.get('incidentes', incId); if (!x || k === 'inc') return x;
+    const campo = DEST_CAMPO[k];
+    const r = await R.map.picker({ titulo: 'Ubicar ' + DEST_N[k] + ' · ' + x.num, actual: x[campo], centro: x.ubic, isla: x.ubic?.isla, nombre: DEST_N[k] + ' ' + x.num });
+    if (!r) return null;
+    R.put('incidentes', Object.assign({}, R.get('incidentes', incId), { [campo]: r }));
+    R.log('decision', `${DEST_N[k]} establecido para ${x.num}${r.municipio ? ' en ' + r.municipio : ''}`, { inc: incId }); E.decision(incId, campo);
+    return R.get('incidentes', incId);
+  };
   const buscar = async inc => {
     const nec = Object.assign({}, C.it(inc.tipo).nec, inc.nec || {});
     const islaInc = inc.ubic?.isla || inc.isla || (U.hasLoc(inc.ubic) ? R.map.where(inc.ubic.lat, inc.ubic.lng)?.isla : null) || 'Gran Canaria';
@@ -242,17 +255,23 @@
         <label>Isla <select id="bIsla">${opIslas()}</select></label>
         <label>Tipo de recurso <select id="bGrp"><option value="*">Todos</option>${GRUPOS.map(g => `<option>${esc(g)}</option>`).join('')}</select></label>
         <label>Ordenar por <select id="bOrd"><option value="cap">Adecuación a la emergencia</option><option value="eta">Tiempo de llegada</option><option value="dist">Proximidad (línea recta, solo referencia)</option><option value="org">Base</option><option value="disp">Disponibilidad</option></select></label>
-        <label>Destino de la ruta <select id="bDest">${E.destinos(inc).map(d => `<option value="${d.k}">${esc(d.n)}</option>`).join('')}</select></label>
+        <label>Destino de la ruta <select id="bDest">${opDestinos(inc, E.destinoDef(inc)?.k)}</select></label><button id="bDestMap" title="Fijar o cambiar en el mapa el punto del destino elegido">📍 Ubicar en el mapa</button>
         <label class="chk"><input type="checkbox" id="bSolo"> Solo compatibles con «${esc(C.it(inc.tipo).n)}»</label>
         <button id="bEta">Calcular ETA reales</button></div>
       <p class="note" id="bNota"></p><div id="bRes"></div>`;
     box.querySelector('#bIsla').value = islaInc;
     const dSel = () => E.destinos(inc).find(d => d.k === box.querySelector('#bDest').value) || E.destinoDef(inc);
-    if (E.destinoDef(inc)) box.querySelector('#bDest').value = E.destinoDef(inc).k;
+    let destPrev = box.querySelector('#bDest').value;
+    const aplicarDest = async (forzarMapa) => {
+      const sel = box.querySelector('#bDest'), k = sel.value;
+      if (k !== 'inc' && (forzarMapa || !U.hasLoc(inc[DEST_CAMPO[k]]))) { const nx = await fijarDestino(inc.id, k); if (nx) inc = nx; else if (!U.hasLoc(inc[DEST_CAMPO[k]])) { sel.value = destPrev; } }
+      if (forzarMapa && k === 'inc') ui.toast('El lugar de la emergencia se corrige con «Corregir» en la ficha de la emergencia.', 'warn');
+      sel.innerHTML = opDestinos(inc, sel.value); destPrev = sel.value; recalcDist(); draw();
+    };
     const recalcDist = () => { const d = dSel()?.p; rows.forEach(r => { const o = E.origen(r.v); r.d = o && U.hasLoc(d) ? U.hav(o, d) : null; r.eta = null; r.etaErr = null; }); };
     const draw = () => {
       const isla = box.querySelector('#bIsla').value, grp = box.querySelector('#bGrp').value, ord = box.querySelector('#bOrd').value, solo = box.querySelector('#bSolo').checked;
-      box.querySelector('#bNota').innerHTML = `<b>Ruta hasta: ${esc(dSel()?.n || '—')}</b>${!inc.crm && !inc.pma ? ' (no hay PMA ni CRM ubicados: usa «Ubicar PMA» / «Ubicar CRM» en la emergencia)' : ''}. ` + (isla !== islaInc ? `<b>Recursos de ${isla === '*' ? 'todas las islas' : esc(isla)}:</b> la emergencia está en <b>${esc(islaInc)}</b>. Los medios terrestres de otra isla necesitan traslado marítimo o aéreo y coordinación interinsular (se tiene en cuenta al calcular la llegada). ` : `Recursos de <b>${esc(islaInc)}</b>, la isla de la emergencia. Para pedir recursos a otra isla, cámbiala en el desplegable «Isla». `) + 'El recurso más cercano no es necesariamente el más adecuado: valora capacidad, dotación, cobertura de la zona de origen y tiempos.';
+      box.querySelector('#bNota').innerHTML = `<b>Ruta hasta: ${esc(dSel()?.n || '—')}</b>. ` + (isla !== islaInc ? `<b>Recursos de ${isla === '*' ? 'todas las islas' : esc(isla)}:</b> la emergencia está en <b>${esc(islaInc)}</b>. Los medios terrestres de otra isla necesitan traslado marítimo o aéreo y coordinación interinsular (se tiene en cuenta al calcular la llegada). ` : `Recursos de <b>${esc(islaInc)}</b>, la isla de la emergencia. Para pedir recursos a otra isla, cámbiala en el desplegable «Isla». `) + 'El recurso más cercano no es necesariamente el más adecuado: valora capacidad, dotación, cobertura de la zona de origen y tiempos.';
       let rs = rows.filter(r => (isla === '*' || r.isla === isla) && (grp === '*' || r.g === grp) && (!solo || r.util > 0));
       rs.sort((a, b) => ord === 'eta' ? (a.eta ?? 1e15) - (b.eta ?? 1e15) : ord === 'dist' ? (a.d ?? 1e15) - (b.d ?? 1e15) : ord === 'org' ? String(R.get('bases', a.v.base)?.nombre).localeCompare(R.get('bases', b.v.base)?.nombre) : ord === 'disp' ? (a.errs.length - b.errs.length) : (b.util - a.util) || (a.errs.length - b.errs.length) || ((a.d ?? 1e15) - (b.d ?? 1e15)));
       if (!rows.length || !rs.length) {
@@ -273,7 +292,8 @@
       box.querySelectorAll('[data-mov]').forEach(b => b.onclick = () => activar(R.get('vehiculos', b.dataset.mov), inc, box.querySelector('#bDest').value));
     };
     ['#bIsla', '#bGrp', '#bOrd', '#bSolo'].forEach(q => box.querySelector(q).onchange = draw);
-    box.querySelector('#bDest').onchange = () => { recalcDist(); draw(); };
+    box.querySelector('#bDest').onchange = () => aplicarDest(false);
+    box.querySelector('#bDestMap').onclick = () => aplicarDest(true);
     recalcDist();
     box.querySelector('#bEta').onclick = async () => {
       if (!R.map.routeProviders().length) { ui.toast('No hay motor de rutas configurado. Configura Google Routes u openrouteservice en Configuración.', 'err'); return; }
@@ -287,18 +307,19 @@
     draw(); ui.modal({ title: 'Buscar recursos · ' + inc.num, body: box, wide: true });
   };
   const activar = async (v, inc, destK) => {
-    const dests = E.destinos(inc); const dDef = (destK && dests.find(d => d.k === destK)) || E.destinoDef(inc, v);
+    inc = R.get('incidentes', inc.id) || inc; const dDef = (destK && E.destinos(inc).find(d => d.k === destK)) || E.destinoDef(inc, v);
     const per = R.find('personal', p => p.base === v.base);
     const r = await ui.modal({
       title: 'Activar ' + v.indicativo, wide: true, body: `<p>${esc(C.vt(v.tipo).n)} · ${ui.statusTag(v.estado)}</p><label>Dotación asignada</label><div class="multi" id="dot">${per.map(p => `<label class="chk"><input type="checkbox" value="${p.id}" ${(v.dotacion || []).includes(p.id) ? 'checked' : ''}> ${esc(p.nombre)} <small>(${esc(p.categoria)} · ${esc(p.disp)} · ${esc((p.habil || []).join(', '))})</small></label>`).join('') || '<i>Sin personal en esta base.</i>'}</div>
-        <label>Destino de la ruta</label><select id="dst">${dests.map(d => `<option value="${d.k}" ${dDef?.k === d.k ? 'selected' : ''}>${esc(d.n)}</option>`).join('')}</select>
+        <label>Destino de la ruta</label><select id="dst">${opDestinos(inc, dDef?.k)}</select><small>Si eliges un destino sin ubicar, se abrirá el mapa para fijarlo al pulsar «Activar».</small>
         <label>Justificación de la decisión *</label><textarea id="just" rows="2" placeholder="¿Por qué este recurso?"></textarea>
         <details><summary>Sin motor de rutas: introducir tiempo de desplazamiento manual</summary><input id="man" type="number" placeholder="minutos"><small>Quedará registrado como tiempo manual, no calculado.</small></details><div id="chk"></div>`,
       actions: [{ t: 'Cancelar', v: null }, { t: 'Activar', k: 'pri', v: m => ({ dst: m.querySelector('#dst')?.value, dot: ui.$$('#dot input:checked', m).map(i => i.value), just: m.querySelector('#just').value, man: Number(m.querySelector('#man').value) || null }), check: m => { if (!m.querySelector('#just').value.trim()) { ui.toast('Justifica la decisión.', 'err'); return false; } return true; } }]
     });
     if (!r) return;
+    if (r.dst && r.dst !== 'inc' && !U.hasLoc(inc[DEST_CAMPO[r.dst]])) { const nx = await fijarDestino(inc.id, r.dst); if (!nx) { ui.toast('Activación cancelada: el destino no está ubicado.', 'warn'); return; } inc = nx; }
     const v2 = R.put('vehiculos', Object.assign({}, v, { dotacion: r.dot }), { noHist: true });
-    try { const m = await E.movilizar(v2, inc, { justificacion: r.just, manualMin: r.man, destino: dests.find(d => d.k === r.dst)?.p, destinoTipo: r.dst }); ui.toast(`${v.indicativo} activado. ETA ${U.fmtHM(m.tLlegadaPrev)}`); m.notas?.forEach(n => ui.toast(n, 'warn')); }
+    try { const m = await E.movilizar(v2, inc, { justificacion: r.just, manualMin: r.man, destino: E.destinos(inc).find(d => d.k === r.dst)?.p, destinoTipo: r.dst }); ui.toast(`${v.indicativo} activado. ETA ${U.fmtHM(m.tLlegadaPrev)}`); m.notas?.forEach(n => ui.toast(n, 'warn')); }
     catch (e) { ui.modal({ title: 'No se puede movilizar', body: `<p class="err">${esc(e.message)}</p>` }); E.decision(inc.id, 'movilizacion_rechazada', { veh: v.id, motivo: e.message }); }
   };
   let incCount = () => R.all('incidentes').length + 1;
