@@ -271,9 +271,12 @@
     ['#bIsla', '#bGrp', '#bOrd', '#bSolo'].forEach(q => box.querySelector(q).onchange = draw);
     box.querySelector('#bEta').onclick = async () => {
       if (!R.map.routeProviders().length) { ui.toast('No hay motor de rutas configurado. Configura Google Routes u openrouteservice en Configuración.', 'err'); return; }
+      if (R.tiles && R.tiles.live === false && !R.map.gReady()) { ui.modal({ title: 'No se pueden calcular rutas aquí', body: '<p>Las rutas por carretera las calcula un servidor externo (OSRM, openrouteservice o Google). <b>Dentro de Claude la página no puede conectarse a servidores externos</b>, igual que pasa con la ortofoto en directo.</p><p>Opciones:</p><ul><li>Abrir la <b>versión web</b> del simulador (GitHub Pages): ahí las rutas y la ETA se calculan con carreteras reales.</li><li>Seguir aquí y, al pulsar <b>Activar</b>, introducir el <b>tiempo de desplazamiento manual</b> (queda registrado como manual, no calculado).</li></ul><p class="note">Los medios aéreos sí tienen ETA aquí: vuelan en trayectoria directa y no necesitan servidor.</p>', actions: [{ t: 'Entendido', k: 'pri', v: true }] }); }
       const isla = box.querySelector('#bIsla').value, grp = box.querySelector('#bGrp').value;
-      const cand = rows.filter(r => (isla === '*' || r.isla === isla) && (grp === '*' || r.g === grp) && !r.errs.length).sort((a, b) => (b.util - a.util) || ((a.d ?? 1e15) - (b.d ?? 1e15))).slice(0, 12);
-      for (const r of cand) { try { const p = await E.plan(r.v, inc.ubic, inc); r.eta = E.tiempo('activacion', r.v) * 6e4 + E.tiempo('preparacion', r.v) * 6e4 + p.viaje; r.prov = p.legs.map(l => l.prov).filter(Boolean)[0]; } catch (e) { r.etaErr = e.message; } draw(); }
+      const cand = rows.filter(r => (isla === '*' || r.isla === isla) && (grp === '*' || r.g === grp) && !r.errs.length).sort((a, b) => (b.util - a.util) || ((a.d ?? 1e15) - (b.d ?? 1e15))).slice(0, 40);
+      box.querySelector('#bEta').disabled = true; box.querySelector('#bEta').textContent = 'Calculando…';
+      for (const r of cand) { try { const p = await E.plan(r.v, inc.ubic, inc); r.eta = E.tiempo('activacion', r.v) * 6e4 + E.tiempo('preparacion', r.v) * 6e4 + p.viaje; r.prov = p.legs.map(l => l.prov).filter(Boolean)[0]; } catch (e) { r.etaErr = /fetch|network|NetworkError|Failed/i.test(e.message) ? 'Sin conexión con el servidor de rutas' + (R.tiles?.live === false ? ' (dentro de Claude no se permite; usa la versión web o tiempo manual)' : '') : e.message; } draw(); }
+      box.querySelector('#bEta').disabled = false; box.querySelector('#bEta').textContent = 'Calcular ETA reales';
     };
     draw(); ui.modal({ title: 'Buscar recursos · ' + inc.num, body: box, wide: true });
   };
