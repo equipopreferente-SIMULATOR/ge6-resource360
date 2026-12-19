@@ -33,6 +33,7 @@
     await R.dbInit();
     $('#splash .boot').textContent = 'Cargando cartografía…'; await R.tiles.ready;
     if (!R.get('config', 'reloj')) R.clock.reset(Date.now());
+    $('#splash .boot').textContent = 'Cargando bases e inventarios…'; R.mods.admin?.autoCarga?.();
     $('#splash .boot').textContent = 'Listo. ' + ({ db: 'Base de datos compartida y persistente.', idb: 'Base de datos persistente en este navegador.', mem: 'Atención: sin persistencia.' }[R.db.mode]);
     const enter = $('#enter'); enter.disabled = false; enter.focus();
   };

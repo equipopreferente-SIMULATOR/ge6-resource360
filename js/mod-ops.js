@@ -231,11 +231,19 @@
     const nec = Object.assign({}, C.it(inc.tipo).nec, inc.nec || {});
     const box = document.createElement('div');
     box.innerHTML = `<div class="bar"><label>Ordenar por <select id="bOrd"><option value="eta">Tiempo de llegada</option><option value="dist">Proximidad (línea recta, solo referencia)</option><option value="cap">Capacidad útil</option><option value="org">Organismo</option><option value="disp">Disponibilidad</option></select></label><label class="chk"><input type="checkbox" id="bTodos"> Mostrar también no compatibles</label><button id="bEta">Calcular ETA reales</button></div><p class="note">El recurso más cercano no es necesariamente el más adecuado: valora capacidad, dotación, cobertura de la zona de origen y tiempos.</p><div id="bRes"></div>`;
-    let rows = R.all('vehiculos').map(v => { const o = E.origen(v); const c = E.caps(v); const util = c.caps.filter(x => nec[x]).length; return { v, d: o && U.hasLoc(inc.ubic) ? U.hav(o, inc.ubic) : null, util, errs: E.check(v, inc), eta: null, etaErr: null }; });
+    const mkRows = () => R.all('vehiculos').map(v => { const o = E.origen(v); const c = E.caps(v); const util = c.caps.filter(x => nec[x]).length; return { v, d: o && U.hasLoc(inc.ubic) ? U.hav(o, inc.ubic) : null, util, errs: E.check(v, inc), eta: null, etaErr: null }; });
+    let rows = mkRows();
     const draw = () => {
       const ord = box.querySelector('#bOrd').value, todos = box.querySelector('#bTodos').checked;
       let rs = rows.filter(r => todos || r.util > 0);
       rs.sort((a, b) => ord === 'eta' ? (a.eta ?? 1e15) - (b.eta ?? 1e15) : ord === 'dist' ? (a.d ?? 1e15) - (b.d ?? 1e15) : ord === 'cap' ? b.util - a.util : ord === 'org' ? String(R.get('bases', a.v.base)?.organismo).localeCompare(R.get('bases', b.v.base)?.organismo) : (a.errs.length - b.errs.length));
+      if (!rs.length) {
+        const tot = rows.length, ins = R.session.role === 'instructor';
+        box.querySelector('#bRes').innerHTML = `<div class="note"><b>${tot ? 'Ningún vehículo compatible con esta tipología' : 'No hay vehículos dados de alta'}</b><br>${tot ? `Hay ${tot} vehículos en la base de datos, pero ninguno tiene capacidades útiles para «${esc(C.it(inc.tipo).n)}». Marca «Mostrar también no compatibles» para verlos todos.` : 'Los inventarios de bases (policía, Protección Civil, referencias) se cargan sin vehículos reales porque su flota no está publicada. Para practicar, crea la dotación de simulación (vehículos y personal ficticios, marcados como simulados).'}</div><div class="bar">${tot ? '<button id="bVerTodos">Mostrar todos los vehículos</button>' : ins ? '<button class="pri" id="bGenSim">Generar dotación de simulación (7 islas)</button>' : '<small>Pide al instructor que genere la dotación de simulación (Panel del instructor → Datos y ejercicio).</small>'}</div>`;
+        const vt = box.querySelector('#bVerTodos'); if (vt) vt.onclick = () => { box.querySelector('#bTodos').checked = true; draw(); };
+        const gs = box.querySelector('#bGenSim'); if (gs) gs.onclick = () => { R.mods.admin.generarSim(['Gran Canaria', 'Tenerife', 'Lanzarote', 'Fuerteventura', 'La Palma', 'La Gomera', 'El Hierro']); R.setCfg('autoSim', Date.now()); rows = mkRows(); draw(); };
+        return;
+      }
       box.querySelector('#bRes').innerHTML = ui.table(rs.map(r => Object.assign({ id: r.v.id }, r)), [
         { l: 'Recurso', h: r => `<b>${esc(r.v.indicativo)}</b><br><small>${esc(C.vt(r.v.tipo).n)}</small>` }, { l: 'Organismo / base', h: r => `${esc(R.get('bases', r.v.base)?.organismo || '—')}<br><small>${esc(R.get('bases', r.v.base)?.nombre || '')}</small>` },
         { l: 'Estado', h: r => ui.statusTag(r.v.estado) }, { l: 'Capacidades útiles', h: r => esc(E.caps(r.v).caps.filter(x => nec[x]).map(x => C.CAPS[x]).join(', ') || '—') },
