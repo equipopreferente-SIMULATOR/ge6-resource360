@@ -431,10 +431,10 @@
           cands = j.features.map(f => ({ prov: 'openrouteservice (' + pf.ors + ')', dist: f.properties.summary.distance, dur: f.properties.summary.duration * 1000, path: f.geometry.coordinates.map(([x, y]) => ({ lat: y, lng: x })), nota: pf.ors === 'driving-hgv' ? 'Perfil de vehículo pesado: aplica restricciones de altura, anchura y peso cuando están informadas en el vehículo y en OpenStreetMap.' : pf.pistas ? 'Perfil de coche de openrouteservice: no garantiza el uso de pistas forestales; revisa el acceso.' : '' }));
         } else if (p === 'osrm') {
           R.quota.take('osrm');
-          const u = `${M.osrmUrl().replace(/\/$/, '')}/route/v1/driving/${pts.map(x => x.lng.toFixed(6) + ',' + x.lat.toFixed(6)).join(';')}?overview=full&geometries=geojson&alternatives=${pts.length === 2 ? 3 : 'false'}&steps=false`;
+          const u = `${M.osrmUrl().replace(/\/$/, '')}/route/v1/driving/${pts.map(x => x.lng.toFixed(6) + ',' + x.lat.toFixed(6)).join(';')}?overview=full&geometries=geojson&alternatives=${pts.length === 2 ? 3 : 'false'}&steps=false&annotations=duration`;
           const res = await fetch(u); const j = await res.json();
           if (!res.ok || j.code !== 'Ok') throw new Error('OSRM: ' + (j.message || j.code || res.status));
-          cands = j.routes.map(x => ({ prov: 'OSRM (' + (M.osrmUrl().includes('project-osrm.org') ? 'servidor público de demostración' : 'servidor propio') + ', datos OpenStreetMap)', dist: x.distance, dur: x.duration * 1000, path: x.geometry.coordinates.map(([a, b]) => ({ lat: b, lng: a })), nota: pf.pesado ? 'OSRM (perfil de coche) no aplica restricciones de vehículos pesados: limitación del motor.' : '' }));
+          cands = j.routes.map(x => ({ prov: 'OSRM (' + (M.osrmUrl().includes('project-osrm.org') ? 'servidor público de demostración' : 'servidor propio') + ', datos OpenStreetMap)', dist: x.distance, dur: x.duration * 1000, path: x.geometry.coordinates.map(([a, b]) => ({ lat: b, lng: a })), segDur: x.legs.flatMap(l => l.annotation?.duration || []), nota: pf.pesado ? 'OSRM (perfil de coche) no aplica restricciones de vehículos pesados: limitación del motor.' : '' }));
         } else {
           R.quota.take('routes');
           const ll = x => ({ location: { latLng: { latitude: x.lat, longitude: x.lng } } });

@@ -62,6 +62,37 @@
   };
 
   /* ficha de seguimiento del recurso (se usa en el mapa y en la sala) */
+  /* ---------- Cámara de seguimiento en tercera persona (≈100 m por detrás y 50 m por encima de la unidad) ---------- */
+  R.seguir = async id => {
+    const v0 = R.get('vehiculos', id); if (!v0) return;
+    const box = document.createElement('div'); box.className = 'segbox';
+    box.innerHTML = `<div class="segmap"></div><div class="seghud"></div>`;
+    let vivo = true, inst = null, mk = null, hd = null;
+    ui.modal({ title: 'Seguimiento · ' + v0.indicativo, wide: true, body: box, actions: [{ t: 'Cerrar', v: null }] }).then(() => { vivo = false; try { inst?.destroy(); } catch (e) { } });
+    try { inst = await R.map.createGL(box.querySelector('.segmap'), { d3: true }); } catch (e) { box.querySelector('.segmap').innerHTML = `<p class="empty err">La vista 3D necesita WebGL: ${esc(e.message)}</p>`; return; }
+    const map = inst.map, gl = window.maplibregl;
+    const el = document.createElement('div'); el.className = 'mkw'; el.innerHTML = `<div class="mk mk-veh seg" style="--c:#d64618">${esc((v0.tipo || '').slice(0, 3))}</div>`;
+    const off = (p, brg, d) => { const R0 = 6371000, a = brg * Math.PI / 180, la = p.lat * Math.PI / 180, lo = p.lng * Math.PI / 180, dr = d / R0; const la2 = Math.asin(Math.sin(la) * Math.cos(dr) + Math.cos(la) * Math.sin(dr) * Math.cos(a)); const lo2 = lo + Math.atan2(Math.sin(a) * Math.sin(dr) * Math.cos(la), Math.cos(dr) - Math.sin(la) * Math.sin(la2)); return { lat: la2 * 180 / Math.PI, lng: lo2 * 180 / Math.PI }; };
+    const paso = () => {
+      if (!vivo || !document.body.contains(box)) return;
+      const v = R.get('vehiculos', id), m = R.get('movilizaciones', v?.movAct);
+      const p = (m && E.posicion(m)) || (U.hasLoc(v?.pos) ? v.pos : E.baseLoc(v));
+      if (p) {
+        if (p.heading != null) hd = hd == null ? p.heading : hd + ((((p.heading - hd) % 360) + 540) % 360 - 180) * 0.15;
+        const h = hd ?? 0;
+        if (!mk) mk = new gl.Marker({ element: el }).setLngLat([p.lng, p.lat]).addTo(map); else mk.setLngLat([p.lng, p.lat]);
+        let z0 = 0; try { z0 = map.queryTerrainElevation([p.lng, p.lat]) || 0; } catch (e) { }
+        const cam = off(p, h + 180, 100);
+        try { const o = map.calculateCameraOptionsFromTo(new gl.LngLat(cam.lng, cam.lat), z0 + 50, new gl.LngLat(p.lng, p.lat), z0); map.jumpTo(o); } catch (e) { map.jumpTo({ center: [p.lng, p.lat], zoom: 18, pitch: 63, bearing: h }); }
+        const fase = m?.fase || v?.estado;
+        box.querySelector('.seghud').innerHTML = `<b>${esc(v.indicativo)}</b> · ${esc(C.vt(v.tipo).n)}<br>${ui.statusTag(fase)}${p.velVia ? ` · ${Math.round(p.velVia)} km/h en este tramo` : ''}${m?.dist && p.prog != null ? ` · ${p.regreso ? 'regreso' : 'recorrido'} ${Math.round(p.prog * 100)} %` : ''}${m?.tLlegadaPrev && fase === 'En desplazamiento' ? ` · llegada ${U.fmtHM(m.tLlegadaPrev)}` : ''}${fase === 'Preparación' || fase === 'Activado' ? ` · sale de la base a las ${U.fmtHM(m.tSalida)}` : ''}<br><small>Cámara a ≈100 m por detrás y 50 m por encima de la unidad. ${R.tiles?.live === false ? 'Dentro de Claude la ortofoto llega a su detalle máximo incluido; en la versión web se ve con más detalle.' : ''}</small>`;
+        if (m?.path?.length > 1 && !map.getSource('segruta') && map.isStyleLoaded()) { map.addSource('segruta', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: (p.regreso ? m.pathRegreso : m.path).map(q => [q.lng, q.lat]) } } }); map.addLayer({ id: 'segruta', type: 'line', source: 'segruta', paint: { 'line-color': '#ff6d00', 'line-width': 6, 'line-opacity': 0.85 } }); }
+      }
+      setTimeout(paso, 200);
+    };
+    map.once('load', () => { inst.set3D(true, true); setTimeout(paso, 300); });
+  };
+  document.addEventListener('click', e => { const b = e.target.closest?.('[data-seguir]'); if (b) { e.preventDefault(); R.seguir(b.dataset.seguir); } }, true);
   R.trackHtml = id => {
     const v = R.get('vehiculos', id); if (!v) return ''; const m = R.get('movilizaciones', v.movAct); const p = m ? E.posicion(m) : null; const b = R.get('bases', v.base);
     const vel = m && m.fase === 'En desplazamiento' && m.dist && m.viaje ? (m.dist / 1000) / (m.viaje / 3600000) : 0;
@@ -71,7 +102,7 @@
       <dl class="dl"><dt>Organismo</dt><dd>${esc(v.organismo || b?.organismo || '—')}</dd><dt>Base</dt><dd>${esc(b?.nombre || '—')}</dd><dt>Posición</dt><dd>${pos ? pos.lat.toFixed(5) + ', ' + pos.lng.toFixed(5) : '—'}</dd>
       ${m ? `<dt>Destino</dt><dd>${esc(R.get('incidentes', m.inc)?.num || '')}</dd><dt>Velocidad simulada</dt><dd>${vel ? vel.toFixed(0) + ' km/h (media de ruta)' : '—'}</dd><dt>Distancia total</dt><dd>${U.km(m.dist)}</dd><dt>Distancia pendiente</dt><dd>${p?.restante != null ? U.km(p.restante) : '—'}</dd><dt>Llegada estimada</dt><dd>${U.fmtHM(m.tLlegadaPrev)} (${U.fmtDur(Math.max(0, m.tLlegadaPrev - R.clock.now()))})</dd><dt>Ruta</dt><dd>${esc((m.legs || []).map(l => l.tipo + ': ' + l.prov).join(' → ') || (m.manual ? 'Tiempo manual (sin motor de rutas)' : '—'))}</dd><dt>Incidencias</dt><dd>${esc([...(m.notas || []), m.motivo].filter(Boolean).join(' · ') || 'Ninguna')}</dd>` : ''}
       <dt>Último mensaje</dt><dd>${ult ? U.fmtHM(ult.sim) + ' ' + esc(ult.texto) : '—'}</dd></dl>
-      ${m && !['Finalizada', 'Cancelada'].includes(m.fase) ? `<div class="bar"><button class="sm" data-trk="dest" data-m="${m.id}">Cambiar destino</button><button class="sm" data-trk="via" data-m="${m.id}">Punto de paso</button><button class="sm ghost" data-trk="can" data-m="${m.id}">Cancelar</button></div>` : ''}</div>`;
+      ${m && !['Finalizada', 'Cancelada'].includes(m.fase) ? `<div class="bar"><button class="sm" data-trk="dest" data-m="${m.id}">Cambiar destino</button><button class="sm" data-trk="via" data-m="${m.id}">Punto de paso</button><button class="sm ghost" data-trk="can" data-m="${m.id}">Cancelar</button></div>` : ''}</div><div class="bar" style="margin-top:6px"><button class="sm pri" data-seguir="${esc(v.id)}">🎥 Seguir unidad (3ª persona)</button></div>`;
   };
   document.addEventListener('click', async e => {
     const b = e.target.closest('[data-trk]'); if (!b) return; const m = R.get('movilizaciones', b.dataset.m); if (!m) return;

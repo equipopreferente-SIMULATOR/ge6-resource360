@@ -9,7 +9,15 @@
 
   /* tiempos por defecto (minutos simulados) — parámetros DIDÁCTICOS configurables por base/organismo/vehículo */
   E.T_DEF = { despliegue: 2, gestion: 2, activacion: 1, preparacion: 2, reposicion: 20, recuperacion: 10, embarque: 20, desembarque: 15 };
-  E.tiempo = (k, veh) => { const b = veh && R.get('bases', veh.base); return Number(veh?.tiempos?.[k] ?? b?.tiempos?.[k] ?? R.cfg('tiempos', {})[k] ?? E.T_DEF[k]); };
+  /* Tiempos de activación (acuse) y preparación (salida de base) por tipo de unidad, en minutos. ORIENTATIVOS y editables.
+     Referencia: NFPA 1710 fija como objetivo de «turnout time» 60 s (sanitario) y 80 s (incendios) para dotaciones profesionales en el parque;
+     aquí se usa un margen mayor (vestirse EPI, revisar material). Medios aéreos, marítimos y maquinaria: valores didácticos, no publicados. */
+  E.T_TIPO = {
+    BUP: [1, 2], BUL: [1, 2], BFP: [1, 2.5], BRP: [1, 2.5], BFL: [1, 2], BNP: [1, 2.5], AEA: [1, 2], FSV: [1, 2], UMQ: [1, 3], UMJ: [1, 1.5], UCO: [1, 3], REP: [1, 5], LOG: [1, 5],
+    SVB: [0.5, 1], SVA: [0.5, 1], SVE: [0.5, 1], POL: [0.5, 0.5], MOT: [0.5, 0.5], TT: [1, 2], PIE: [1, 3],
+    HEL: [1, 9], HSA: [1, 9], HEX: [1, 9], AVI: [2, 18], EMB: [1, 9], UAS: [1, 4], MAQ: [5, 25] };
+  E.tiempo = (k, veh) => { const b = veh && R.get('bases', veh.base); const tt = E.T_TIPO[veh?.tipo]; const vol = /voluntari/i.test((b?.organismo || '') + ' ' + (b?.nombre || '')) ? 4 : 1;
+    return Number(veh?.tiempos?.[k] ?? b?.tiempos?.[k] ?? R.cfg('tiempos', {})[k] ?? (tt && k === 'activacion' ? tt[0] : tt && k === 'preparacion' ? tt[1] * vol : E.T_DEF[k])); };
   E.factores = () => R.cfg('factores', { trafico: 1, meteo: 1, horaPunta: 1.0, carretera: 1 });
 
   /* ---------- vehículos: base, posición, capacidad efectiva ---------- */
@@ -106,7 +114,9 @@
       legs.push(Object.assign(r, { tipo: 'Terrestre', durVeh: r.durVeh * fac }));
     }
     const viaje = U.sum(legs, l => l.durVeh);
-    return { legs, viaje, dist: U.sum(legs, l => l.dist || 0), path: legs.flatMap(l => l.path || []), notas: legs.map(l => l.nota).filter(Boolean) };
+    const path = legs.flatMap(l => l.path || []);
+    const segDur = legs.length === 1 && legs[0].segDur?.length === path.length - 1 ? legs[0].segDur : null;
+    return { legs, viaje, dist: U.sum(legs, l => l.dist || 0), path, segDur, notas: legs.map(l => l.nota).filter(Boolean) };
   };
   E.enlace = (a, b) => R.all('enlacesMar').find(e => (e.islaO === a && e.islaD === b) || (e.islaO === b && e.islaD === a && e.bidireccional));
   E.proximaSalida = (enl, desde) => {
@@ -139,7 +149,7 @@
     const tAct = t0 + E.tiempo('activacion', v) * MIN, tSal = tAct + E.tiempo('preparacion', v) * MIN;
     const viaje = plan ? plan.viaje : opt.manualMin * MIN;
     const m = R.put('movilizaciones', {
-      veh: v.id, inc: inc.id, fase: 'Activado', destino: dest, destinoTipo: destTipo, path: plan ? plan.path : null, legs: plan ? plan.legs.map(l => ({ tipo: l.tipo, prov: l.prov, dist: l.dist || 0, dur: l.durVeh, nota: l.nota || '' })) : null,
+      veh: v.id, inc: inc.id, fase: 'Activado', destino: dest, destinoTipo: destTipo, path: plan ? plan.path : null, segDur: plan?.segDur || null, legs: plan ? plan.legs.map(l => ({ tipo: l.tipo, prov: l.prov, dist: l.dist || 0, dur: l.durVeh, nota: l.nota || '' })) : null,
       dist: plan ? plan.dist : null, tAviso: inc.tAviso || t0, tGestion: t0, tActivacion: tAct, tSalida: tSal, tLlegadaPrev: tSal + viaje, viaje,
       manual: !plan, motivoManual: plan ? null : 'Tiempo introducido manualmente: ' + sinRuta, dotacion: v.dotacion || [], justificacion: opt.justificacion || '', usuario: R.session.user, notas: plan?.notas || []
     });
@@ -147,7 +157,7 @@
     (v.dotacion || []).forEach(pid => { const p = R.get('personal', pid); if (p) R.put('personal', Object.assign({}, p, { disp: 'En intervención', servicioDesde: p.servicioDesde || t0, incAct: inc.id }), { noHist: true }); });
     R.log('movilizacion', `${v.indicativo || v.nombre} movilizado a ${inc.num}. ETA ${U.fmtHM(m.tLlegadaPrev)}${m.manual ? ' (tiempo manual)' : ''}.`, { inc: inc.id, veh: v.id });
     const apt = E.aptitud(v, inc);
-    E.radio(v, `Recibido, Central. Nos activamos para ${inc.num}${inc.ubic?.municipio ? ' en ' + inc.ubic.municipio : ''}.${apt.avisos.length ? ' Atención: ' + apt.avisos.join('; ') + '.' : ''}`, apt.avisos.length ? 'incompatibilidad' : 'confirmacion', apt.avisos.length ? 'Alta' : 'Normal', inc.id);
+    E.radio(v, `Recibido, Central, aquí ${v.indicativo}. Nos activamos para ${inc.num}${inc.ubic?.municipio ? ' en ' + inc.ubic.municipio : ''}. Saldremos de la base en unos ${Math.max(1, Math.round((m.tSalida - R.clock.now()) / 60000))} minutos.${apt.avisos.length ? ' Atención: ' + apt.avisos.join('; ') + '.' : ''}`, apt.avisos.length ? 'incompatibilidad' : 'confirmacion', apt.avisos.length ? 'Alta' : 'Normal', inc.id);
     if (plan?.notas?.length) plan.notas.filter(n => /no aplica restricciones|no garantiza/.test(n)).forEach(n => E.radio(v, 'Central, aviso de ruta: ' + n, 'dificultad', 'Normal', inc.id, false));
     E.decision(inc.id, 'movilizar', { veh: v.id, justificacion: opt.justificacion });
     return m;
@@ -170,15 +180,28 @@
   E.liberarDotacion = m => (m.dotacion || []).forEach(pid => { const p = R.get('personal', pid); if (p && p.disp === 'En intervención') R.put('personal', Object.assign({}, p, { disp: 'Disponible', incAct: null, horasAcum: (p.horasAcum || 0) + E.horasTrabajadas(p), servicioDesde: null }), { noHist: true }); });
 
   /* posición actual interpolada sobre la geometría de la ruta (nunca línea recta para terrestres) */
+  /* posición interpolada sobre la geometría real de la ruta (nunca línea recta para terrestres).
+     Con duraciones por tramo (OSRM) la velocidad varía según la vía; sin ellas, velocidad media uniforme. */
+  const interp = (path, segDur, frac, dist) => {
+    const n = path.length; if (n < 2) return Object.assign({}, path[0], { prog: frac });
+    const w = segDur && segDur.length === n - 1 ? segDur : null;
+    const seg = []; let tot = 0; for (let i = 1; i < n; i++) { const d = w ? Math.max(0, w[i - 1]) : U.hav(path[i - 1], path[i]); seg.push(d); tot += d; }
+    if (!tot) return Object.assign({}, path[n - 1], { prog: 1 });
+    let target = frac * tot;
+    for (let i = 0; i < seg.length; i++) { if (target <= seg[i] || i === seg.length - 1) { const a = path[i], b = path[i + 1], k = seg[i] ? Math.min(1, target / seg[i]) : 0; const dm = U.hav(a, b); const vel = w && seg[i] ? dm / seg[i] * 3.6 : null; return { lat: a.lat + (b.lat - a.lat) * k, lng: a.lng + (b.lng - a.lng) * k, heading: U.bearing(a, b), prog: frac, velVia: vel, recorrido: frac * (dist || 0), restante: (1 - frac) * (dist || 0) }; } target -= seg[i]; }
+    return Object.assign({}, path[n - 1], { prog: 1 });
+  };
   E.posicion = m => {
     const now = R.clock.now(); if (!m || !m.path?.length) return null;
+    if (m.fase === 'Regresando' && m.pathRegreso?.length && m.tFinRegreso) {
+      const t0 = m.tFinInt || now, frac = Math.max(0, Math.min(1, (now - t0) / Math.max(1, m.tFinRegreso - t0)));
+      return Object.assign(interp(m.pathRegreso, m.segDur ? m.segDur.slice().reverse() : null, frac, m.dist), { regreso: true });
+    }
     if (now <= m.tSalida) return Object.assign({}, m.path[0], { prog: 0 });
     if (now >= m.tLlegadaPrev || m.fase === 'En intervención') return Object.assign({}, m.path.at(-1), { prog: 1 });
-    const frac = (now - m.tSalida) / (m.tLlegadaPrev - m.tSalida);
-    const seg = []; let tot = 0; for (let i = 1; i < m.path.length; i++) { const d = U.hav(m.path[i - 1], m.path[i]); seg.push(d); tot += d; }
-    let target = frac * tot; for (let i = 0; i < seg.length; i++) { if (target <= seg[i]) { const a = m.path[i], b = m.path[i + 1], k = seg[i] ? target / seg[i] : 0; return { lat: a.lat + (b.lat - a.lat) * k, lng: a.lng + (b.lng - a.lng) * k, heading: U.bearing(a, b), prog: frac, recorrido: frac * (m.dist || tot), restante: (1 - frac) * (m.dist || tot) }; } target -= seg[i]; }
-    return Object.assign({}, m.path.at(-1), { prog: 1 });
+    return interp(m.path, m.segDur, (now - m.tSalida) / (m.tLlegadaPrev - m.tSalida), m.dist);
   };
+
 
   /* ---------- decisiones y consecuencias (para evaluación) ---------- */
   E.decision = (inc, tipo, d = {}) => R.put('decisiones', Object.assign({ inc, tipo, sim: R.clock.now(), real: Date.now(), usuario: R.session.user }, d), { noHist: true });
@@ -212,7 +235,7 @@
     R.all('movilizaciones').forEach(m => {
       const v = R.get('vehiculos', m.veh); if (!v) return; const set = (f, extra = {}, est) => { R.put('movilizaciones', Object.assign({}, m, { fase: f }, extra)); if (est) R.put('vehiculos', Object.assign({}, R.get('vehiculos', v.id), { estado: est }, extra.vehExtra || {}), { noHist: true }); };
       if (m.fase === 'Activado' && now >= m.tActivacion) set('Preparación', {}, 'En movilización');
-      else if (m.fase === 'Preparación' && now >= m.tSalida) { set('En desplazamiento', { tSalidaReal: now }, 'En desplazamiento'); E.radio(v, `Central, saliendo hacia ${R.get('incidentes', m.inc)?.num}. ${m.dist ? U.km(m.dist) + ' por carretera, ' : ''}llegada estimada a las ${U.fmtHM(m.tLlegadaPrev)}.`, 'salida', 'Normal', m.inc); }
+      else if (m.fase === 'Preparación' && now >= m.tSalida) { set('En desplazamiento', { tSalidaReal: now }, 'En desplazamiento'); E.radio(v, `Central, ${v.indicativo}: ya estamos preparados, saliendo de la base hacia ${({ crm: 'el CRM de ', pma: 'el PMA de ', asig: 'el lugar asignado de ' })[m.destinoTipo] || ''}${R.get('incidentes', m.inc)?.num}. ${m.dist ? U.km(m.dist) + ' por carretera, ' : ''}llegada estimada a las ${U.fmtHM(m.tLlegadaPrev)}.`, 'salida', 'Normal', m.inc); }
       else if (m.fase === 'En desplazamiento') {
         const pfv = C.MOVILIDAD[v.mov || C.vt(v.tipo).mov] || {}; const cortes = R.map.bloqueos(R.all('cortes'), pfv);
         if (!m.manual && cortes.length && !m.recalculando && pfv.medio === 'tierra') {
